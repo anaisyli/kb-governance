@@ -905,13 +905,17 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
                     cus_awaiting += cus_legacy
                 else:
                     cus_unsent += cus_legacy
+            replied = r["confirm"] == DONE_REPLY  # the client already answered once; what is left are leftovers
             if cus_verify:
-                found["specialist"].append((1, f"{cus_verify} 个客户问题已答待核验或追问", ""))
+                found["specialist"].append((1, f"{cus_verify} 个问题客户回了，但要核对；没答全的要再问客户", ""))
             if cus_awaiting:
-                found["client"].append((2, f"确认页已出，{cus_awaiting} 个问题等客户回复", ""))
+                found["client"].append((2, f"客户回过一次，还剩 {cus_awaiting} 个问题没答（如选了稍后确认）" if replied
+                                        else f"确认页已发，{cus_awaiting} 个问题等客户第一次回复", ""))
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
-                if r["mode"] == "极速版":
+                if r["confirm"] != "未出页":  # a page exists: these questions were added or exported but not sent
+                    found["optimizer"].append((2, f"{cus_unsent} 个问题已整理好，还没发给客户", ""))
+                elif r["mode"] == "极速版":
                     found["optimizer"].append((3, f"{cus_unsent} 个问题待问客户，要发客户时再出确认页", ""))
                 else:
                     found["optimizer"].append((2, f"{cus_unsent} 个问题要问客户，还没出确认页", ""))

@@ -148,9 +148,13 @@ class HubTests(unittest.TestCase):
             "cus": 4, "cus_verify": 1, "cus_awaiting": 1, "cus_unsent": 2,
         }
         piles = kb_hub.triage([row], r"C:\s")
-        self.assertTrue(any("1 个客户问题已答待核验" in x["why"] for x in piles["specialist"]))
-        self.assertTrue(any("1 个问题等客户回复" in x["why"] for x in piles["client"]))
-        self.assertTrue(any("2 个问题要问客户，还没出确认页" in x["why"] for x in piles["optimizer"]))
+        self.assertTrue(any("1 个问题客户回了，但要核对" in x["why"] for x in piles["specialist"]))
+        self.assertTrue(any("客户回过一次，还剩 1 个问题没答" in x["why"] for x in piles["client"]))
+        self.assertTrue(any("2 个问题已整理好，还没发给客户" in x["why"] for x in piles["optimizer"]))
+        no_page = kb_hub.triage([{**row, "confirm": "未出页"}], r"C:\s")
+        self.assertTrue(any("2 个问题要问客户，还没出确认页" in x["why"] for x in no_page["optimizer"]))
+        never = kb_hub.triage([{**row, "confirm": "已出页", "cus_verify": 0, "cus_unsent": 0, "cus": 1}], r"C:\s")
+        self.assertTrue(any("等客户第一次回复" in x["why"] for x in never["client"]))
 
     def test_project_card_group_moves_vault_out_of_shared_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
