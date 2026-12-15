@@ -80,6 +80,7 @@ def build_mode(cfg: dict[str, Any], release: dict[str, Any], unread: int | None)
 
 
 REPLY_SUFFIXES = {".json", ".csv", ".xlsx"}  # what apply_answers.py --answers accepts
+PROJECT_REPLY_NAME = re.compile(r"客户确认反馈|确认反馈|回传|feedback", re.I)
 RAW_IGNORE = re.compile(r"^(?:~\$.*|\.~.*|Thumbs\.db|desktop\.ini|\.DS_Store)$", re.I)
 
 
@@ -95,16 +96,39 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def confirm_track(vault: Path) -> tuple[str, list[str], list[str]]:
-    """Reply files are compared by sha256 with 70_构建状态/applied-feedback.jsonl (written by apply_answers.py
-    on a real run and carried into the vault on publish): returns only the replies not applied yet."""
+def _project_reply_files(records: list[str] | None) -> list[Path]:
+    """Scan SEO-Runs/<项目>/ top level for client reply files dropped beside the screening record."""
+    found: list[Path] = []
+    seen_dirs: set[str] = set()
+    for rec in records or []:
+        rp = Path(rec)
+        proj_dir = rp.parent if rp.name.startswith("02_") else rp
+        key = os.path.normcase(os.path.normpath(str(proj_dir)))
+        if key in seen_dirs:
+            continue
+        seen_dirs.add(key)
+        try:
+            with os.scandir(proj_dir) as it:
+                for entry in it:
+                    if not entry.is_file() or RAW_IGNORE.match(entry.name):
+                        continue
+                    p = Path(entry.path)
+                    if p.suffix.lower() in REPLY_SUFFIXES and PROJECT_REPLY_NAME.search(entry.name):
+                        found.append(p)
+        except OSError:
+            continue
+    return sorted(found, key=lambda p: p.name)
+
+
+def confirm_track(vault: Path, records: list[str] | None = None) -> tuple[str, list[str], list[str]]:
+    """Reply files in 交付客户/ and SEO-Runs/<项目>/ are compared by sha256 with 70_构建状态/applied-feedback.jsonl
+    (written by apply_answers.py on a real run and carried into the vault on publish): returns only replies not applied yet."""
     folder = vault / FEEDBACK
-    if not folder.is_dir():
-        return "未出页", [], []
-    pages = sorted(p.name for p in folder.iterdir() if p.suffix.lower() == ".html")
+    pages = sorted(p.name for p in folder.iterdir() if p.suffix.lower() == ".html") if folder.is_dir() else []
     files = sorted((p for p in folder.rglob("*")
                     if p.is_file() and p.suffix.lower() in REPLY_SUFFIXES and not RAW_IGNORE.match(p.name)),
-                   key=lambda p: p.name)
+                   key=lambda p: p.name) if folder.is_dir() else []
+    files += _project_reply_files(records)
     if not files:
         return ("已出页" if pages else "未出页"), pages, []
     done: set[str] = set()
@@ -115,13 +139,19 @@ def confirm_track(vault: Path) -> tuple[str, list[str], list[str]]:
                 done.add(json.loads(line).get("sha256", ""))
             except ValueError:
                 continue
-    new = []
+    new: list[str] = []
+    seen_hashes: set[str] = set()
     for p in files:
         try:
-            if _sha256(p) not in done:
+            digest = _sha256(p)
+            if digest in seen_hashes:
+                continue
+            seen_hashes.add(digest)
+            if digest not in done:
                 new.append(p.name)
         except OSError:
-            new.append(p.name)
+            if p.name not in new:
+                new.append(p.name)
     return (NEW_REPLY if new else DONE_REPLY), pages, new
 
 
@@ -383,7 +413,12 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         issues = [i for i in issues if i != "无异常"] + ["原始资料有变化：" + "，".join(parts)]
         if light.startswith("🟢"):
             light = "🟡 待关注"
-    track, pages, replies = confirm_track(vault)
+    track, pages, replies = confirm_track(vault, records)
+    cus_info = ledgers.get("CUS") or {}
+    if fresh and cus_info.get("pending", 0) and "awaiting_reply" not in cus_info:
+        # Older kb-summary.json lacks the CUS stage breakdown: read just the small CUS ledger once.
+        _, live_ledgers = kb_status.gather_ledgers_vault(vault)
+        cus_info = live_ledgers.get("CUS") or cus_info
     card = project_card(records)
     placeholder = {"待指定", "内容运营（待指定）", "内容运营", "Codex"}
     owner = next((o for o in (info.get("内容运营负责人"), release.get("owner"), summary.get("owner"), card.get("owner"))
@@ -401,7 +436,10 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "confirm": track,
         "confirm_pages": pages,
         "confirm_replies": replies,
-        "cus": ledgers.get("CUS", {}).get("pending", 0),
+        "cus": cus_info.get("pending", 0),
+        "cus_awaiting": cus_info.get("awaiting_reply", 0),
+        "cus_verify": cus_info.get("to_verify", 0),
+        "cus_unsent": cus_info.get("unsent", 0),
         "mat": ledgers.get("MAT", {}).get("pending", 0),
         "anm": ledgers.get("ANM", {}).get("pending", 0),
         "broken": int(links.get("broken", 0)) + int(links.get("wiki_broken", 0)) if links_known else None,
@@ -476,9 +514,10 @@ def raw_projects(cfg: dict[str, Any], errors: list[str] | None = None) -> list[d
         root = Path(root_cfg["path"])
         containers = root_cfg.get("containers", {})
         for child in subfolders(root, "原始资料", errors):
-            if child.name in containers:
-                for sub in subfolders(child, containers[child.name], errors):
-                    found.append({"path": sub, "group": containers[child.name]})
+            group = containers.get(child.name) or group_in_name(child.name, cfg)
+            if group:
+                for sub in subfolders(child, group, errors):
+                    found.append({"path": sub, "group": group})
             else:
                 found.append({"path": child, "group": root_cfg.get("group", "")})
     return found
@@ -526,7 +565,8 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
     }
 
 
-FAILED_STATES = {"失败", "需人处理"}
+FAILED_STATES = {"失败", "需人处理"}  # batch-kb pauses the project for a person; the build is not over
+STUCK = "建库中（需人处理）"
 STALLED = "进度停滞"
 STALL_HOURS = 24  # hub-config "stall_hours" overrides
 
@@ -552,34 +592,167 @@ def apply_batch_reports(rows: list[dict[str, Any]], cfg: dict[str, Any], errors:
             submitter = report.parent.name.split("_")[-1] if report.parent.name.count("_") >= 2 else ""
             seen.append(str(report))
             for p in data.get("projects") or []:
-                name = str(p.get("公司名") or "").strip()
-                if name and (name not in latest or latest[name][0] < when):
-                    latest[name] = (when, p, submitter)
-    for name, (when, p, submitter) in latest.items():
+                key = str(p.get("项目ID") or "").strip() or str(p.get("公司名") or "").strip()
+                if key and (key not in latest or latest[key][0] < when):
+                    latest[key] = (when, p, submitter)
+    for _, (when, p, submitter) in latest.items():
+        name = str(p.get("公司名") or "").strip()
+        pid = str(p.get("项目ID") or "").strip()
         state = str(p.get("状态") or "")
         if state == "已发布共享":
             continue
         key = core_name(name)
-        built = next((r for r in rows if r["status"].startswith("已发布") and key and
-                      (key in core_name(r["company"]) or key in core_name(r["short"]))), None)
-        if built:  # published later by another run: the old failure no longer matters
+        # The project number is the reliable link (ADR-0004); a client name differs from folder to folder.
+        by_id = next((r for r in rows if pid and r["id"] == pid), None)
+        if by_id is not None:
+            built = by_id if by_id["status"].startswith("已发布") else None
+        else:
+            built = next((r for r in rows if r["status"].startswith("已发布") and key and
+                          (key in core_name(r["company"]) or key in core_name(r["short"]))), None)
+        if built:  # published later by another run: the old problem no longer matters
             continue
-        row = next((r for r in rows if r["status"] == "未建库" and key and key in core_name(r["short"])), None)
+        row = by_id or next((r for r in rows if r["status"] == "未建库" and not r["id"] and key
+                             and key in core_name(r["short"])), None)
         if row is None:
             row = blank_row(name, "未分组", "")
             rows.append(row)
-        failed = state in FAILED_STATES
-        row["status"] = "建库失败" if failed else "建库中"
-        row["light"] = "red" if failed else "grey"
+        if pid and not row["id"]:
+            row["id"] = pid
+        stuck = state in FAILED_STATES
+        row["status"] = STUCK if stuck else "建库中"
+        row["light"] = "yellow" if stuck else "grey"
         row["mode"] = str(p.get("模式") or "")
         row["batch"] = str(when)[:16]
         if row["owner"] == "未填写" and submitter:
             row["owner"] = submitter
-        note = "；".join(str(x) for x in (p.get("阶段"), p.get("问题类别"), p.get("说明")) if x)
-        row["build_note"] = note
-        if failed:
-            row["issues"].append(f"批量建库{state}：{note}" if note else f"批量建库{state}")
+        row["build_note"] = "；".join(x for x in (str(p.get("阶段") or ""), str(p.get("问题类别") or ""),
+                                                 readable_note(p.get("说明"))) if x)
+        if stuck:
+            row["issues"].append(f"批量建库停下来等人处理：{row['build_note']}")
     return seen
+
+
+def readable_note(text: Any) -> str:
+    """batch-kb sometimes puts the tail of a Python traceback into 说明: show a plain hint instead."""
+    text = str(text or "").strip()
+    if re.search(r'line \d+, in |Traceback|\.py"', text):
+        return "程序报错（详细看本机批量建库日志）"
+    return text
+
+
+CN_NUM = "零一二三四五六七八九"
+
+
+def group_key(name: str) -> str:
+    """'5组' / '五组' / '第五组' / '五组(测试)' -> '五组': people write group names in different ways."""
+    text = re.sub(r"[（(]\s*测试\s*[)）]|^第|\s+", "", str(name or ""))
+    return re.sub(r"\d", lambda m: CN_NUM[int(m.group())], text)
+
+
+def group_resolver(cfg: dict[str, Any]):
+    names = [g["name"] for g in cfg.get("groups", [])]
+    by_key = {group_key(n): n for n in names}
+    return lambda name: name if not name or name in names else by_key.get(group_key(name), name)
+
+
+GROUP_IN_NAME = re.compile(r"第?[一二三四五六七八九十\d]组")
+
+
+def group_in_name(name: str, cfg: dict[str, Any]) -> str:
+    """'批量测试-五组' -> the configured 五组 (a raw-material folder that holds one group's clients)."""
+    m = GROUP_IN_NAME.search(name or "")
+    if not m:
+        return ""
+    got = group_resolver(cfg)(m.group(0))
+    return got if got in {g["name"] for g in cfg.get("groups", [])} else ""
+
+
+def _dirs(root: Path) -> list[Path]:
+    try:
+        return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_", "~")))
+    except OSError:
+        return []
+
+
+def expand_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    """share_root: derive every folder from the same layout rules batch-kb and compile use, so a new group,
+    workspace or batch shows up without editing this file:
+      <共享盘>\\知识库\\<组>          vaults (batch-kb default_vault_root_under)
+      <共享盘>\\_进度\\<组>           progress cards (claim_id.default_progress_root)
+      <共享盘>\\_发号机               claim_root
+      <共享盘>\\SEO-Runs              项目卡 / 批量报告 (SEO-Runs\\_批量建库记录)
+      <共享盘>\\原始资料              raw folders; a sub-folder named like a group (批量测试-五组) holds that group
+    Anything written explicitly in the config is kept and wins."""
+    share = cfg.get("share_root")
+    if not share:
+        return cfg
+    s = Path(share)
+    out = {**cfg}
+    resolve = group_resolver(cfg)
+    groups = [g for g in cfg.get("groups", [])]
+    seen = {norm_path(g.get("vault_root")) for g in groups if g.get("vault_root")}
+    for folder in _dirs(s / "知识库"):
+        if norm_path(folder) not in seen:
+            groups.append({"name": resolve(folder.name), "vault_root": str(folder)})
+    out["groups"] = groups
+    progress = list(cfg.get("progress_roots", []))
+    for parent in [s / "_进度", *map(Path, cfg.get("progress_parents", []))]:
+        progress += [str(p) for p in _dirs(parent) if str(p) not in progress]
+    out["progress_roots"] = progress
+    # Derived folders are only used once they exist: nothing claimed or batch-built yet is not a read error.
+    if (s / "_发号机").is_dir():
+        out.setdefault("claim_root", str(s / "_发号机"))
+    if (s / "SEO-Runs").is_dir():
+        out["record_roots"] = list(dict.fromkeys([*cfg.get("record_roots", []), str(s / "SEO-Runs")]))
+    if (s / "SEO-Runs" / "_批量建库记录").is_dir():
+        out["batch_report_roots"] = list(dict.fromkeys([*cfg.get("batch_report_roots", []),
+                                                        str(s / "SEO-Runs" / "_批量建库记录")]))
+    if (s / "原始资料").is_dir():
+        out.setdefault("raw_roots", [{"path": str(s / "原始资料"), "group": "未分组"}])
+    return out
+
+
+def norm_path(p: Any) -> str:
+    return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/") if p else ""
+
+
+def load_project_cards(cfg: dict[str, Any], errors: list[str]) -> list[dict[str, Any]]:
+    """项目卡.json under each record root (SEO-Runs\\<项目>\\02_初筛记录\\ for new projects,
+    SEO-Runs\\<项目>\\ beside old 初筛包). One small file per project, read straight from the folder list."""
+    cards = []
+    for root in cfg.get("record_roots", []):
+        for folder in subfolders(Path(root), "初筛记录", errors):
+            for path in (folder / "02_初筛记录" / "项目卡.json", folder / "项目卡.json"):
+                card = load_json(path)
+                if isinstance(card, dict) and re.match(r"^P-\d{3,4}$", str(card.get("project_id") or "")):
+                    cards.append({**card, "_record": str(path.parent)})
+                    break
+    return cards
+
+
+def apply_project_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors: list[str]) -> int:
+    """ADR-0004 #5: a raw folder with a project card has a number and is being built (建库中), whatever
+    the client is called in the folder, the batch list or the card. The link is the raw folder path."""
+    resolve = group_resolver(cfg)
+    cards = load_project_cards(cfg, errors)
+    for card in cards:
+        pid = str(card["project_id"])
+        if any(r["id"] == pid for r in rows):
+            continue
+        raws = {norm_path(d) for d in card.get("raw_dirs") or []}
+        row = next((r for r in rows if not r["id"] and r["raw"] and norm_path(r["raw"]) in raws), None)
+        if row is None:
+            row = blank_row(str(card.get("company") or pid), "未分组", next(iter(card.get("raw_dirs") or []), ""))
+            rows.append(row)
+        row.update(id=pid, status="建库中", light="grey", records=[card["_record"]])
+        if card.get("company"):  # the name given when the number was claimed; the raw folder stays in 位置
+            row["company"] = row["short"] = str(card["company"])
+        if card.get("group"):
+            row["group"] = resolve(str(card["group"]))
+        if card.get("owner"):
+            row["owner"] = str(card["owner"])
+        row["build_note"] = row["build_note"] or f"已领号（{str(card.get('claimed_at', ''))[:16].replace('T', ' ')}）"
+    return len(cards)
 
 
 def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors: list[str] | None = None) -> int:
@@ -589,6 +762,7 @@ def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors
     newest: dict[str, dict[str, Any]] = {}
     stall_hours = float(cfg.get("stall_hours", STALL_HOURS))
     now = datetime.now()
+    resolve = group_resolver(cfg)
     for root in cfg.get("progress_roots", []):
         if not_created_yet(Path(root)):
             continue
@@ -617,21 +791,20 @@ def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors
         if published is not None:
             # A published vault being updated (new materials, 补完整版) stays visible instead of vanishing.
             if not state.startswith("已发布") and when > (published.get("published") or ""):
-                what = "更新失败" if failed else f"更新停滞（{idle}没动静）" if stalled else "正在更新"
+                what = "更新停下等人处理" if failed else f"更新停滞（{idle}没动静）" if stalled else "正在更新"
                 note = f"{what}：" + "；".join(str(b) for b in (state, card.get("stage"), card.get("need_human") or card.get("note")) if b)
                 published["update_note"] = f"{note}（{card.get('host', '')} {when}）"
                 published["update_state"] = "failed" if failed else "stalled" if stalled else "running"
                 published["issues"].append(published["update_note"])
-                if failed:
-                    published["light"] = "red"
-                elif stalled and published["light"] == "green":
+                if (failed or stalled) and published["light"] == "green":
                     published["light"] = "yellow"
             continue
         raw = norm(str(card.get("raw_dir") or ""))
         row = next((r for r in rows if r["id"] == pid), None) or next(
             (r for r in rows if not r["id"] and raw and norm(r["raw"]) == raw), None)
         if row is None:
-            row = blank_row(str(card.get("company") or pid), str(card.get("group") or "未分组"), str(card.get("raw_dir") or ""))
+            row = blank_row(str(card.get("company") or pid), resolve(str(card.get("group") or "")) or "未分组",
+                            str(card.get("raw_dir") or ""))
             rows.append(row)
         outside = state.startswith("已发布")
         if outside:
@@ -639,20 +812,21 @@ def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors
         row["id"] = pid
         row["company"] = row["short"] = str(card.get("company") or row["short"])
         if card.get("group"):
-            row["group"] = str(card["group"])
+            row["group"] = resolve(str(card["group"]))
         if card.get("owner"):
             row["owner"] = str(card["owner"])
-        row["status"] = "已发布（未纳入扫描）" if outside else "建库失败" if failed else STALLED if stalled else "建库中"
-        row["light"] = "red" if failed else "yellow" if outside or stalled else "grey"
+        row["status"] = "已发布（未纳入扫描）" if outside else STUCK if failed else STALLED if stalled else "建库中"
+        row["light"] = "yellow" if failed or outside or stalled else "grey"
         row["idle"] = idle if stalled else ""
         row["mode"] = str(card.get("mode") or "")
         row["batch"] = str(card.get("batch") or "")
         row["records"] = [card["record"]] if card.get("record") else row.get("records", [])
         bits = [state, card.get("stage"), card.get("problem"), card.get("need_human") or card.get("note")]
+        bits[-1] = readable_note(bits[-1])
         row["build_note"] = "；".join(str(b) for b in bits if b) + f"（{card.get('host', '')} {str(card.get('updated_at', ''))[:16].replace('T', ' ')}）"
         row["issues"] = [i for i in row["issues"] if not i.startswith("批量建库")]
         if failed:
-            row["issues"].append("批量建库" + row["build_note"])
+            row["issues"].append("批量建库停下来等人处理：" + row["build_note"])
     return len(newest)
 
 
@@ -685,8 +859,8 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
         vault = r["vault"]
         if r["status"] == "未建库":
             found["optimizer"].append((2, "只有原始资料，还没建库", ""))
-        elif r["status"] == "建库失败":
-            found["optimizer"].append((1, "批量建库没成功：" + (r["build_note"] or "看批量建库报告"), ""))
+        elif r["status"] == STUCK:
+            found["optimizer"].append((1, "建库停下来等人处理：" + (r["build_note"] or "看批量建库报告"), ""))
         elif r["status"] == STALLED:
             found["optimizer"].append((2, f"建库停了 {r.get('idle') or ''}没动静，继续做完或说明放弃：{r['build_note']}", ""))
         elif r["status"] in ("建库中", "待核实"):
@@ -721,14 +895,26 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
                 found["specialist"].append((tier, why, ""))
             if r["owner"] == "未填写":
                 found["specialist"].append((3, "负责人没填", ""))
-            if r["cus"] and r["confirm"] in ("已出页", DONE_REPLY):
-                found["client"].append((2, f"确认页已出，{r['cus']} 个问题等客户回复", ""))
-            elif r["cus"] and r["confirm"] == "未出页":
+            cus_total = r.get("cus", 0)
+            cus_verify = r.get("cus_verify", 0)
+            cus_awaiting = r.get("cus_awaiting", 0)
+            cus_unsent = r.get("cus_unsent", 0)
+            cus_legacy = max(0, cus_total - cus_verify - cus_awaiting - cus_unsent)
+            if cus_legacy:
+                if r["confirm"] in ("已出页", DONE_REPLY):
+                    cus_awaiting += cus_legacy
+                else:
+                    cus_unsent += cus_legacy
+            if cus_verify:
+                found["specialist"].append((1, f"{cus_verify} 个客户问题已答待核验或追问", ""))
+            if cus_awaiting:
+                found["client"].append((2, f"确认页已出，{cus_awaiting} 个问题等客户回复", ""))
+            if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["mode"] == "极速版":
-                    found["optimizer"].append((3, f"{r['cus']} 个问题待问客户，要发客户时再出确认页", ""))
+                    found["optimizer"].append((3, f"{cus_unsent} 个问题待问客户，要发客户时再出确认页", ""))
                 else:
-                    found["optimizer"].append((2, f"{r['cus']} 个问题要问客户，还没出确认页", ""))
+                    found["optimizer"].append((2, f"{cus_unsent} 个问题要问客户，还没出确认页", ""))
         for pile, hits in found.items():
             if not hits:
                 continue
@@ -760,9 +946,15 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
     kb_status, check_links = import_kb_status(Path(cfg["compile_scripts"]))
     month = datetime.now().strftime("%Y-%m")
     rows, errors = [], []
+    if cfg.get("share_root") and not Path(cfg["share_root"]).is_dir():
+        errors.append(f"共享盘连不上，统计不完整（{cfg['share_root']}）")
+    cfg = expand_config(cfg)
     offline = {}
+    resolve = group_resolver(cfg)
     configured = {g["name"] for g in cfg.get("groups", [])}
     for grp in cfg.get("groups", []):
+        if not grp.get("vault_root"):  # a group listed only so it gets a board (its folder may not exist yet)
+            continue
         root = Path(grp["vault_root"])
         previous = len(errors)
         folders = subfolders(root, grp["name"], errors)
@@ -777,10 +969,12 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
                 errors.append(f"{vault.name}: {exc}")
                 continue
             # A shared folder holds several groups' vaults: the project card says whose it is.
-            if row.get("card_group") in configured and row["card_group"] != row["group"]:
-                row["folder_group"], row["group"] = row["group"], row["card_group"]
+            card_group = resolve(row.get("card_group") or "")
+            if card_group in configured and card_group != row["group"]:
+                row["folder_group"], row["group"] = row["group"], card_group
             rows.append(row)
     rows += match_raw(rows, raw_projects(cfg, errors))
+    apply_project_cards(rows, cfg, errors)
     reports = apply_batch_reports(rows, cfg, errors)
     cards = apply_progress_cards(rows, cfg, errors)
     for row in rows:

@@ -68,11 +68,11 @@ class HubTests(unittest.TestCase):
             rows = [{**kb_hub.blank_row("示例公司", "九组", ""), "id": "P-008", "status": "已发布·极速版",
                      "published": "2026-01-01 00:00", "light": "yellow"}]
             kb_hub.apply_progress_cards(rows, {"progress_roots": [str(root)]})
-            self.assertIn("更新失败", rows[0]["update_note"])
-            self.assertEqual(rows[0]["light"], "red")
+            self.assertIn("更新停下等人处理", rows[0]["update_note"])
+            self.assertEqual(rows[0]["light"], "yellow")  # paused for a person, not failed
             self.assertEqual(rows[1]["status"], "已发布（未纳入扫描）")
             piles = kb_hub.triage(rows, r"C:\s")
-            self.assertTrue(any("更新失败" in x["why"] for x in piles["optimizer"]))
+            self.assertTrue(any("更新停下等人处理" in x["why"] for x in piles["optimizer"]))
 
     def test_card_older_than_last_publish_is_ignored_and_idle_card_stalls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,6 +131,26 @@ class HubTests(unittest.TestCase):
             (feedback / "20261210_2_feedback.json").write_text('{"b": 2}', "utf-8")
             track, _, new = kb_hub.confirm_track(vault)
             self.assertEqual((track, new), (kb_hub.NEW_REPLY, ["20261210_2_feedback.json"]))
+            # A reply dropped directly in SEO-Runs/<项目>/ is found without copying into 交付客户/.
+            proj_dir = Path(tmp) / "SEO-Runs" / "甲"
+            rec_dir = proj_dir / "02_初筛记录"
+            rec_dir.mkdir(parents=True)
+            (proj_dir / "P-012-客户确认反馈-20261215.json").write_text('{"c": 3}', "utf-8")
+            (proj_dir / "项目卡.json").write_text('{"project_id": "P-012"}', "utf-8")  # ignored: not a reply file
+            track, _, new = kb_hub.confirm_track(vault, [str(rec_dir)])
+            self.assertEqual(track, kb_hub.NEW_REPLY)
+            self.assertEqual(new, ["20261210_2_feedback.json", "P-012-客户确认反馈-20261215.json"])
+
+    def test_cus_breakdown_splits_verify_awaiting_and_unsent(self) -> None:
+        row = {
+            **kb_hub.blank_row("甲", "四组", ""),
+            "id": "P-006", "status": "已发布·完整版", "mode": "完整版", "confirm": kb_hub.DONE_REPLY,
+            "cus": 4, "cus_verify": 1, "cus_awaiting": 1, "cus_unsent": 2,
+        }
+        piles = kb_hub.triage([row], r"C:\s")
+        self.assertTrue(any("1 个客户问题已答待核验" in x["why"] for x in piles["specialist"]))
+        self.assertTrue(any("1 个问题等客户回复" in x["why"] for x in piles["client"]))
+        self.assertTrue(any("2 个问题要问客户，还没出确认页" in x["why"] for x in piles["optimizer"]))
 
     def test_project_card_group_moves_vault_out_of_shared_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -149,6 +169,64 @@ class HubTests(unittest.TestCase):
             row = json.loads((root / "out" / "hub-index.json").read_text("utf-8"))["rows"][0]
             self.assertEqual((row["group"], row["folder_group"], row["owner"]), ("一组(测试)", "公共目录", "负责人甲"))
             self.assertIn("P-002", (root / "out" / "一组(测试)看板.html").read_text("utf-8"))
+
+    def test_names_differ_but_project_card_links_raw_folder_and_batch_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "原始资料" / "批量测试-五组" / "示例公司知识库"
+            raw.mkdir(parents=True)
+            (raw / "画册.pdf").write_bytes(b"x")
+            record = root / "SEO-Runs" / "示例公司知识库" / "02_初筛记录"
+            record.mkdir(parents=True)
+            (record / "项目卡.json").write_text(json.dumps({
+                "schema": "project-card.v1", "project_id": "P-013", "company": "示例电子", "group": "五组",
+                "owner": "负责人乙", "raw_dirs": [str(raw)]}, ensure_ascii=False), "utf-8")
+            batch = root / "SEO-Runs" / "_批量建库记录" / "2026-12-15_153929_负责人乙"
+            batch.mkdir(parents=True)
+            (batch / "03_批量建库报告.json").write_text(json.dumps({"generated_at": "2026-12-15 16:45", "projects": [
+                {"项目ID": "P-013", "公司名": "示例电子", "状态": "需人处理", "阶段": "阶段2", "问题类别": "官网",
+                 "说明": 'File "C:\\x\\request.py", line 1366, in https_open'}]}, ensure_ascii=False), "utf-8")
+            cfg = {"compile_scripts": str(COMPILE), "groups": [{"name": "五组(测试)", "vault_root": str(root / "知识库" / "五组")}],
+                   "record_roots": [str(root / "SEO-Runs")], "batch_report_roots": [str(root / "SEO-Runs" / "_批量建库记录")],
+                   "raw_roots": [{"path": str(root / "原始资料"), "containers": {"批量测试-五组": "五组(测试)"}}]}
+            kb_hub.scan(cfg, root / "out", raw_check="off")
+            rows = json.loads((root / "out" / "hub-index.json").read_text("utf-8"))["rows"]
+            self.assertEqual(len(rows), 1)  # one project, not 示例公司知识库 + 示例电子
+            row = rows[0]
+            self.assertEqual((row["id"], row["group"], row["owner"], row["status"], row["light"]),
+                             ("P-013", "五组(测试)", "负责人乙", kb_hub.STUCK, "yellow"))
+            self.assertIn("程序报错", row["build_note"])
+            self.assertNotIn("request.py", row["build_note"])
+
+    def test_share_root_finds_new_group_workspace_without_config_edits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Path(tmp)
+            (s / "知识库" / "六号测试组").mkdir(parents=True)  # a folder nobody added to the config
+            (s / "知识库" / "3组" / "P-020_丙知识库").mkdir(parents=True)
+            raw = s / "原始资料" / "批量测试-三组" / "丁公司"
+            raw.mkdir(parents=True)
+            (raw / "a.pdf").write_bytes(b"x")
+            progress_card.write_card(s / "_进度" / "三组", "P-021", {"company": "戊", "group": "三组", "status": "建库中"})
+            cfg = {"compile_scripts": str(COMPILE), "share_root": str(s), "groups": [{"name": "三组(测试)"}]}
+            kb_hub.scan(cfg, s / "out", raw_check="off")
+            data = json.loads((s / "out" / "hub-index.json").read_text("utf-8"))
+            by = {r["id"] or r["short"]: r for r in data["rows"]}
+            self.assertEqual(data["errors"], [])
+            self.assertEqual(by["P-020"]["group"], "三组(测试)")  # 知识库\3组 found and resolved
+            self.assertEqual(by["丁公司"]["group"], "三组(测试)")  # 批量测试-三组 recognised as a group folder
+            self.assertEqual((by["P-021"]["status"], by["P-021"]["group"]), ("建库中", "三组(测试)"))  # _进度\三组
+            self.assertTrue((s / "out" / "六号测试组看板.html").exists())
+
+    def test_unreachable_share_root_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"compile_scripts": str(COMPILE), "share_root": str(Path(tmp) / "gone"), "groups": [{"name": "一组"}]}
+            result = kb_hub.scan(cfg, Path(tmp) / "out", raw_check="off")
+            self.assertTrue(any("共享盘连不上" in e for e in result["errors"]))
+
+    def test_group_names_written_differently_resolve_to_one_group(self) -> None:
+        resolve = kb_hub.group_resolver({"groups": [{"name": "五组(测试)", "vault_root": ""}]})
+        self.assertEqual({resolve(n) for n in ("五组", "5组", "第五组", "五组（测试）", "五组(测试)")}, {"五组(测试)"})
+        self.assertEqual(resolve("网站组"), "网站组")
 
     def test_group_without_libraries_yet_is_not_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
