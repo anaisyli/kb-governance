@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识库治理看板</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#fff;--text:#1d2330;--muted:#6b7385;--line:#e4e7ec;--accent:#3b6cf6;--accent-soft:#eaf0ff;
+  --red:#e5484d;--red-soft:#fdecec;--yellow:#f0a020;--yellow-soft:#fff5e0;--green:#2fa36b;--green-part:#7cc49f;--green-soft:#e6f6ee;--grey:#9aa1ad;--grey-soft:#f0f1f3;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#12151b;--card:#1b1f27;--text:#e6e9ef;--muted:#9aa3b2;--line:#2a303b;--accent:#6d93ff;--accent-soft:#1e2a47;
+  --red-soft:#3a1d20;--yellow-soft:#3a2e14;--green-soft:#15301f;--grey-soft:#262b33;--shadow:none;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:16px 28px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0}
+.scope{background:var(--accent-soft);color:var(--accent);padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.meta{color:var(--muted);font-size:12px;margin-left:auto}
+main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);cursor:pointer}
+.kpi:hover{border-color:var(--accent)}
+.kpi .n{font-size:26px;font-weight:700;line-height:1.2}
+.kpi .l{color:var(--muted);font-size:12px}
+.kpi.red .n{color:var(--red)}.kpi.yellow .n{color:var(--yellow)}.kpi.green .n{color:var(--green)}.kpi.grey .n{color:var(--grey)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow)}
+.panel h2{font-size:14px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.panel h2 small{color:var(--muted);font-weight:400}
+.stack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--grey-soft);margin:6px 0 10px}
+.stack span{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.grow{display:grid;grid-template-columns:110px 1fr 40px;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.grow .bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--grey-soft)}
+.grow .bar span{height:100%}
+.grow .c{color:var(--muted);text-align:right}
+.tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+@media (max-width:1100px){.tiers{grid-template-columns:1fr 1fr}}
+@media (max-width:640px){.tiers{grid-template-columns:1fr}}
+.tier .hint{color:var(--muted);font-size:12px;margin:-4px 0 8px}
+.tier li .cmd{display:flex;gap:6px;margin-top:6px}
+.tier li .cmd code{flex:1;background:var(--card);border-radius:6px;padding:3px 6px;font-size:11px;word-break:break-all;color:var(--text)}
+.tier li .cmd button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:11px}
+.lv{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin-right:4px;background:var(--card);color:var(--muted)}
+.t4 li{background:var(--accent-soft)}
+.tier h3{font-size:13px;margin:0 0 8px;display:flex;justify-content:space-between}
+.tier ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
+.tier li{padding:8px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
+.tier li:hover{outline:1px solid var(--accent)}
+.tier li b{font-weight:600}.tier li div{color:var(--muted);font-size:12px}
+.t1 li{background:var(--red-soft)}.t2 li{background:var(--yellow-soft)}.t3 li{background:var(--grey-soft)}
+.empty{color:var(--muted);font-size:12px;padding:6px 0}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.filters input,.filters select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
+.filters input{min-width:220px}
+.filters .count{color:var(--muted);font-size:12px;margin-left:auto}
+.filters button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600;background:var(--grey-soft);cursor:pointer;user-select:none}
+th.num,td.num{text-align:right}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--accent-soft)}
+td.name{white-space:normal;min-width:140px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.dot.red{background:var(--red)}.dot.yellow{background:var(--yellow)}.dot.green{background:var(--green)}.dot.grey{background:var(--grey)}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px}
+.tag.s0{background:var(--grey-soft);color:var(--muted)}.tag.s1{background:var(--yellow-soft);color:var(--yellow)}.tag.s2{background:var(--green-soft);color:var(--green)}
+.tag.s3{background:var(--green-soft);color:var(--green-part);border:1px dashed var(--green-part)}
+.tag.s4{background:var(--red-soft);color:var(--red)}.tag.s5{background:var(--accent-soft);color:var(--accent)}
+.tag.c0{background:var(--grey-soft);color:var(--muted)}.tag.c1{background:var(--accent-soft);color:var(--accent)}.tag.c2{background:var(--red-soft);color:var(--red)}.tag.c3{background:var(--green-soft);color:var(--green)}
+.zero{color:var(--grey)}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(520px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);transform:translateX(100%);transition:transform .2s;z-index:10;overflow:auto;padding:20px 22px}
+.drawer.open{transform:none}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+.drawer h2{margin:0 0 4px;font-size:18px}
+.drawer .sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+.drawer .close{position:absolute;top:14px;right:16px;background:none;border:0;color:var(--muted);font-size:22px;cursor:pointer}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;font-size:13px;margin-bottom:14px}
+.kv div:nth-child(odd){color:var(--muted)}
+.drawer h3{font-size:13px;margin:16px 0 8px}
+.issue{background:var(--yellow-soft);border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px}
+.issue.ok{background:var(--green-soft)}
+.path{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.path code{flex:1;background:var(--grey-soft);border-radius:6px;padding:5px 8px;font-size:12px;word-break:break-all}
+.path button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px}
+.note{color:var(--muted);font-size:12px;margin-top:18px;line-height:1.7}
+.warn{background:var(--yellow-soft);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>知识库治理看板</h1><span class="scope" id="scope"></span>
+  <span class="meta" id="meta"></span>
+</header>
+<main>
+  <div id="warn"></div>
+  <section class="kpis" id="kpis"></section>
+  <section class="grid2">
+    <div class="panel"><h2>主状态分布</h2><div class="stack" id="stack"></div><div class="legend" id="legend"></div></div>
+    <div class="panel"><h2>各组概况 <small>按主状态</small></h2><div id="groups"></div></div>
+  </section>
+  <section id="todoWrap" class="panel" style="margin-bottom:16px">
+    <h2>分堆 <small>一个项目可以同时在几堆里；点项目看详情</small></h2>
+    <div class="tiers" id="tiers" style="margin:0"></div>
+  </section>
+  <section>
+    <div class="filters">
+      <input id="q" placeholder="搜索项目号 / 客户名 / 负责人">
+      <select id="fGroup"><option value="">全部组</option></select>
+      <select id="fOwner"><option value="">全部负责人</option></select>
+      <select id="fStatus"><option value="">全部主状态</option></select>
+      <select id="fConfirm"><option value="">全部确认状态</option></select>
+      <select id="fLight"><option value="">全部灯</option><option value="red">红灯</option><option value="yellow">黄灯</option><option value="green">绿灯</option><option value="grey">未建库</option></select>
+      <button id="reset">清空筛选</button>
+      <span class="count" id="count"></span>
+    </div>
+    <table>
+      <thead><tr id="head"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+  </section>
+  <p class="note">这个看板只读：它不会改动任何知识库或原始资料。数据截至上方的“刷新时间”，由知识库专员统一刷新。<br>
+  “建库中”“建库失败”来自进度卡（建库时自动写），没有进度卡的项目看批量建库报告；进度卡超过一天没更新显示“进度停滞”。<br>
+  “有新回传待更新”：库里有客户回传文件（json / csv / xlsx）还没正式回填；回填并重新发布后变成“回传已处理”。<br>
+  “系统自动修”里的命令不会自己运行：复制给 AI，先跑预演或检查，确认后再正式修。</p>
+</main>
+<aside class="drawer" id="drawer"><button class="close" id="close" aria-label="关闭">×</button><div id="detail"></div></aside>
+<script>
+const DATA = /*__HUB_DATA__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS = [...(DATA.rows.some(r=>r.status==='待核实') ? ['待核实'] : []),'未建库','建库中','进度停滞','建库失败','已发布（未纳入扫描）','已发布·极速版','已发布·完整版（部分核对）','已发布·完整版'];
+const STATUS_COLOR = {'待核实':'var(--yellow)','未建库':'var(--grey)','建库中':'var(--accent)','进度停滞':'var(--yellow)','建库失败':'var(--red)','已发布（未纳入扫描）':'var(--muted)','已发布·极速版':'var(--yellow)','已发布·完整版（部分核对）':'var(--green-part)','已发布·完整版':'var(--green)'};
+const STATUS_TAG = {'待核实':'s1','未建库':'s0','建库中':'s5','进度停滞':'s1','建库失败':'s4','已发布（未纳入扫描）':'s0','已发布·极速版':'s1','已发布·完整版（部分核对）':'s3','已发布·完整版':'s2'};
+const CONFIRM = ['未出页','已出页','有新回传待更新','回传已处理'];
+const rows = DATA.rows;
+const isAll = DATA.scope === '全部';
+let sortKey = 'light', sortDir = 1, quick = null;
+
+$('scope').textContent = isAll ? '总看板 · 全部组' : DATA.scope + ' 看板';
+$('meta').textContent = `刷新时间 ${DATA.generated}　${DATA.source || ''}` +
+  (DATA.claims && DATA.claims.highest ? `　发号机：已发到 ${DATA.claims.highest}，下一个 ${DATA.claims.next}` : '');
+document.title = (isAll ? '总看板' : DATA.scope + '看板') + ' · 知识库治理';
+const warns = [];
+const ageDays = Math.floor((Date.now() - new Date(DATA.generated.replace(' ', 'T'))) / 86400000);
+if (ageDays >= 1) warns.push(`这份看板是 ${ageDays} 天前刷新的，下面的状态可能已经过时；请专员重新扫描。`);
+if (DATA.dupes && Object.keys(DATA.dupes).length) warns.push('发现重复项目号：' + Object.entries(DATA.dupes).map(([k,v]) => `${k}（${v.join('、')}）`).join('；'));
+if (DATA.errors && DATA.errors.length) warns.push('有 ' + DATA.errors.length + ' 处读取失败，本次统计不完整：' + DATA.errors.join('；'));
+$('warn').innerHTML = warns.map(w => `<div class="warn">⚠️ ${esc(w)}</div>`).join('');
+
+const cnt = f => rows.filter(f).length;
+const kpis = [
+  {l:'项目总数', n:rows.length, f:null},
+  {l:'未建库', n:cnt(r=>r.status==='未建库'), cls:'grey', f:r=>r.status==='未建库'},
+  {l:'建库中 / 正在更新', n:cnt(r=>r.status==='建库中'||r.update_state==='running'), f:r=>r.status==='建库中'||r.update_state==='running'},
+  {l:'停滞 / 失败', n:cnt(r=>['进度停滞','建库失败'].includes(r.status)||['stalled','failed'].includes(r.update_state)), cls:'red', f:r=>['进度停滞','建库失败'].includes(r.status)||['stalled','failed'].includes(r.update_state)},
+  {l:'已发布·极速版', n:cnt(r=>r.status==='已发布·极速版'), cls:'yellow', f:r=>r.status==='已发布·极速版'},
+  {l:'已发布·完整版', n:cnt(r=>r.status.startsWith('已发布·完整版')), cls:'green', f:r=>r.status.startsWith('已发布·完整版')},
+  {l:'红灯 需处理', n:cnt(r=>r.light==='red'), cls:'red', f:r=>r.light==='red'},
+  {l:'客户确认页已出', n:cnt(r=>r.confirm!=='未出页'&&r.confirm!=='—'), f:r=>r.confirm!=='未出页'&&r.confirm!=='—'},
+  {l:'新回传待更新', n:cnt(r=>r.confirm==='有新回传待更新'), cls:'red', f:r=>r.confirm==='有新回传待更新'},
+  {l:'没看图核对的页', n:rows.reduce((a,r)=>a+r.unread,0), cls:'yellow', f:r=>r.unread>0},
+];
+$('kpis').innerHTML = kpis.map((k,i) => `<div class="kpi ${k.cls||''}" data-i="${i}"><div class="n">${k.n}</div><div class="l">${k.l}</div></div>`).join('');
+$('kpis').onclick = e => { const el = e.target.closest('.kpi'); if (!el) return; quick = kpis[+el.dataset.i].f; draw(); };
+
+const total = rows.length || 1;
+$('stack').innerHTML = STATUS.map(s => `<span title="${s} ${cnt(r=>r.status===s)}" style="width:${cnt(r=>r.status===s)/total*100}%;background:${STATUS_COLOR[s]}"></span>`).join('');
+$('legend').innerHTML = STATUS.map(s => `<span><i style="background:${STATUS_COLOR[s]}"></i>${s} ${cnt(r=>r.status===s)}</span>`).join('');
+const groupNames = [...new Set(rows.map(r => r.group))].sort();
+$('groups').innerHTML = groupNames.map(g => {
+  const gr = rows.filter(r => r.group === g), n = gr.length || 1;
+  return `<div class="grow"><span>${esc(g)}</span><div class="bar">${STATUS.map(s => `<span style="width:${gr.filter(r=>r.status===s).length/n*100}%;background:${STATUS_COLOR[s]}"></span>`).join('')}</div><span class="c">${gr.length}</span></div>`;
+}).join('');
+
+const PILES = [
+  ['t3','auto','系统自动修','脚本能修；复制命令交给 AI 跑，先预演'],
+  ['t2','optimizer','优化师跟进','负责的优化师要动手'],
+  ['t1','specialist','专员处理','知识库专员要动手，紧急的排前面'],
+  ['t4','client','等待客户反馈','我们这边先不用动'],
+];
+const LV = {1:'急',2:'中',3:'缓'};
+if (DATA.piles) {
+  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => { const list = DATA.piles[k] || []; return `<div class="tier ${c}"><h3><span>${t}</span><span>${list.length}</span></h3><div class="hint">${hint}</div><ul>${
+    list.length ? list.map(x => `<li data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${
+      (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`).join('') : '<div class="empty">暂无</div>'
+  }</ul></div>`; }).join('');
+  $('tiers').onclick = e => {
+    const b = e.target.closest('button[data-copy]'); if (b) { e.stopPropagation(); copy(b.dataset.copy, b); return; }
+    const li = e.target.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key));
+  };
+} else { $('todoWrap').style.display = 'none'; }
+
+const fill = (id, vals) => $(id).insertAdjacentHTML('beforeend', vals.map(v => `<option>${esc(v)}</option>`).join(''));
+fill('fGroup', groupNames); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
+if (!isAll) $('fGroup').style.display = 'none';
+
+const COLS = [
+  ['light','',r => `<span class="dot ${r.light}" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>`],
+  ['id','项目号',r => esc(r.id || '—')],
+  ['short','客户',r => esc(r.short), 'name'],
+  ...(isAll ? [['group','组',r => esc(r.group)]] : []),
+  ['owner','负责人',r => esc(r.owner)],
+  ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
+  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag c${CONFIRM.indexOf(r.confirm)}">${esc(r.confirm)}</span>`],
+  ['pending','待办 CUS/MAT/ANM',r => r.status==='未建库' ? '<span class="zero">—</span>' : `${r.cus}/${r.mat}/${r.anm}`,'num'],
+  ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
+  ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
+  ['articles','文章数',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.articles ? r.articles : '<span class="zero">0</span>','num'],
+  ['published','最近发布',r => esc(r.published || '—')],
+];
+const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
+const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='status' ? STATUS.indexOf(r.status) : r[k];
+$('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c==='num'?'num':''}">${t}</th>`).join('');
+$('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
+
+function draw() {
+  const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
+  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!o || r.owner===o) && (!s || r.status===s) && (!c || r.confirm===c) && (!l || r.light===l)
+    && (!q || [r.id,r.company,r.short,r.owner].join(' ').toLowerCase().includes(q)))
+    .sort((a,b) => { const x = val(a,sortKey), y = val(b,sortKey); return (x > y ? 1 : x < y ? -1 : 0) * sortDir || String(a.id).localeCompare(String(b.id)); });
+  $('body').innerHTML = list.map((r,i) => `<tr data-i="${rows.indexOf(r)}">${COLS.map(([k,,f,c]) => `<td class="${c||''}">${f(r)}</td>`).join('')}</tr>`).join('')
+    || `<tr><td colspan="${COLS.length}" class="empty" style="text-align:center;padding:30px">没有符合条件的项目</td></tr>`;
+  $('count').textContent = `显示 ${list.length} / ${rows.length} 个项目` + (quick ? '（已按卡片筛选）' : '');
+}
+['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).addEventListener('input', draw));
+$('reset').onclick = () => { ['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).value=''); quick = null; draw(); };
+$('body').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (tr) open(rows[+tr.dataset.i]); };
+
+function copy(text, btn) {
+  const done = () => { btn.textContent = '已复制'; setTimeout(() => btn.textContent = '复制', 1200); };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => fallback());
+  else fallback();
+  function fallback() { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); }
+}
+function pathRow(label, p) { return p ? `<div class="kv" style="margin:0 0 4px"><div>${label}</div><div></div></div><div class="path"><code>${esc(p)}</code><button data-copy="${esc(p)}">复制</button></div>` : ''; }
+function open(r) {
+  if (!r) return;
+  const issues = r.issues.length ? r.issues.map(i => `<div class="issue">${esc(i)}</div>`).join('') : (r.status==='未建库' ? '<div class="issue">只有原始资料，还没有建库</div>' : '<div class="issue ok">没有发现问题</div>');
+  $('detail').innerHTML = `
+    <h2>${esc(r.id ? r.id + ' ' : '')}${esc(r.short)}</h2>
+    <div class="sub">${esc(r.company)}</div>
+    <div class="kv">
+      <div>组</div><div>${esc(r.group)}</div>
+      <div>负责人</div><div>${esc(r.owner)}</div>
+      <div>主状态</div><div>${esc(r.status)}</div>
+      <div>客户确认</div><div>${esc(r.confirm)}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
+      <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
+      <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>
+      <div>邮箱资料</div><div>${r.email_pkg ? '有（销售带回的初筛包）' : '没有发现'}</div>
+      <div>原始资料</div><div>${!r.raw_change ? (r.status.startsWith('已发布') ? '没有初筛清单，比不了' : '—') : (r.raw_change.added || r.raw_change.changed || r.raw_change.missing) ? `新增 ${r.raw_change.added} · 改动 ${r.raw_change.changed} · 少了 ${r.raw_change.missing}` : '和初筛时一样'}${r.raw_change && r.raw_change.depth === 'top' ? '（只比了第一层）' : ''}${r.raw_by_name ? '（按客户名对上的）' : ''}</div>
+      ${r.build_note ? `<div>批量建库</div><div>${esc(r.build_note)}</div>` : ''}
+      <div>待办</div><div>${r.status==='未建库' ? '—' : `待客户补充 ${r.cus} · 源资料处理 ${r.mat} · 事实异常 ${r.anm}`}</div>
+      <div>文章</div><div>${r.articles} 篇</div>
+    </div>
+    <h3>需要关注</h3>${issues}
+    ${r.confirm_replies.length ? '<h3>还没更新进库的客户回传</h3>' + r.confirm_replies.map(f => `<div class="issue">${esc(f)}</div>`).join('') : ''}
+    <h3>位置</h3>${pathRow('知识库', r.vault)}${pathRow('原始资料', r.raw)}${(r.records||[]).map(p => pathRow('初筛记录', p)).join('')}`;
+  $('drawer').classList.add('open');
+}
+$('detail').onclick = e => { const b = e.target.closest('button[data-copy]'); if (b) copy(b.dataset.copy, b); };
+$('close').onclick = () => $('drawer').classList.remove('open');
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('drawer').classList.remove('open'); });
+draw();
+</script>
+</body>
+</html>

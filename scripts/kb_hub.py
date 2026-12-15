@@ -1,0 +1,858 @@
+#!/usr/bin/env python3
+"""Read-only scan of knowledge bases and raw-material folders, rendered as offline HTML dashboards.
+
+Prototype for ADR-0004 phase 1. It never writes into a knowledge base or a raw-material folder:
+the only files it writes are the dashboards in --out.
+
+    python kb_hub.py scan --config hub-config.json --out <folder>
+
+Writes <out>/总看板.html (all groups, with the specialist's to-do list), one <out>/<组>看板.html
+per group, and <out>/hub-index.json (the scanned rows).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = HERE.parent / "assets" / "dashboard.html"
+STATE = Path("05_数据与审核/70_构建状态")
+RUN_LOG = Path("05_数据与审核/50_运行记录")
+FEEDBACK = Path("05_数据与审核/10_确认网页与反馈/交付客户")
+VAULT_NAME = re.compile(r"^([A-Z]-\d{3,4})[_\-\s]+(.+?)(?:知识库)?$")
+RAW_NOISE = re.compile(r"^\s*\d+\s*[.．、_\-]\s*|客户提供知识库资料|客户提供知识库|企业知识库|知识库|资料|\(\d+\)|（\d+）|\bSEO\b|\s+")
+
+
+def load_json(path: Path, default: Any = None) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def import_kb_status(scripts: Path):
+    """Reuse the read-only helpers of compile-enterprise-knowledge's kb_status.py."""
+    sys.path.insert(0, str(scripts))
+    import kb_status  # type: ignore
+    from kb_relink import check_links  # type: ignore
+    return kb_status, check_links
+
+
+def core_name(text: str) -> str:
+    return RAW_NOISE.sub("", text)
+
+
+def project_info(vault: Path) -> dict[str, str]:
+    info: dict[str, str] = {}
+    path = vault / "01_工作台/10_项目基础信息.md"
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"^\s*-\s*([^：:]+)[：:]\s*(.+?)\s*$", line)
+            if m:
+                info[m.group(1).strip()] = m.group(2).strip()
+    return info
+
+
+def unread_pages(vault: Path) -> int | None:
+    todo = vault / STATE / "page-check" / "todo.jsonl"
+    if not todo.is_file():
+        return None
+    return sum(1 for line in todo.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip())
+
+
+PARTIAL = "完整版（部分核对）"
+
+
+def build_mode(cfg: dict[str, Any], release: dict[str, Any], unread: int | None) -> str:
+    """极速版 comes from kb-config's express_mode flag; a full build that recorded a page_check
+    skip (e.g. published after part of the page check) is 完整版（部分核对）."""
+    skip = str((cfg.get("page_check") or {}).get("skip") or "")
+    if cfg.get("express_mode") or skip.startswith("极速版") or release.get("build_mode") == "极速版":
+        return "完整版" if unread == 0 else "极速版"
+    return PARTIAL if skip else "完整版"
+
+
+REPLY_SUFFIXES = {".json", ".csv", ".xlsx"}  # what apply_answers.py --answers accepts
+RAW_IGNORE = re.compile(r"^(?:~\$.*|\.~.*|Thumbs\.db|desktop\.ini|\.DS_Store)$", re.I)
+
+
+NEW_REPLY, DONE_REPLY = "有新回传待更新", "回传已处理"
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def confirm_track(vault: Path) -> tuple[str, list[str], list[str]]:
+    """Reply files are compared by sha256 with 70_构建状态/applied-feedback.jsonl (written by apply_answers.py
+    on a real run and carried into the vault on publish): returns only the replies not applied yet."""
+    folder = vault / FEEDBACK
+    if not folder.is_dir():
+        return "未出页", [], []
+    pages = sorted(p.name for p in folder.iterdir() if p.suffix.lower() == ".html")
+    files = sorted((p for p in folder.rglob("*")
+                    if p.is_file() and p.suffix.lower() in REPLY_SUFFIXES and not RAW_IGNORE.match(p.name)),
+                   key=lambda p: p.name)
+    if not files:
+        return ("已出页" if pages else "未出页"), pages, []
+    done: set[str] = set()
+    applied = vault / STATE / "applied-feedback.jsonl"
+    if applied.is_file():
+        for line in applied.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                done.add(json.loads(line).get("sha256", ""))
+            except ValueError:
+                continue
+    new = []
+    for p in files:
+        try:
+            if _sha256(p) not in done:
+                new.append(p.name)
+        except OSError:
+            new.append(p.name)
+    return (NEW_REPLY if new else DONE_REPLY), pages, new
+
+
+def screen_records(vault: Path, release: dict[str, Any]) -> list[str]:
+    """Where this vault's screening records (or old 初筛包) are: run-info first, then the release receipt."""
+    found = list((load_json(vault / STATE / "run-info.json", {}) or {}).get("packages") or [])
+    for key in ("shared_package", "canonical_package"):
+        if release.get(key) and release[key] not in found:
+            found.append(release[key])
+    return found
+
+
+def record_roots(record: Path) -> dict[str, str]:
+    """初筛设置.json roots, e.g. {"R1": "<原始资料目录>"}; old 初筛包 have none."""
+    roots = (load_json(record / "初筛设置.json", {}) or {}).get("roots") or {}
+    if isinstance(roots, list):
+        roots = {f"R{i + 1}": (r.get("path") if isinstance(r, dict) else r) for i, r in enumerate(roots)}
+    return {k: str(v) for k, v in roots.items() if v}
+
+
+def walk_files(root: Path) -> dict[str, int]:
+    """Relative path -> size. os.scandir gets sizes from the directory listing (no extra SMB call per file)."""
+    found: dict[str, int] = {}
+    stack = [(root, "")]
+    while stack:
+        folder, prefix = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    if RAW_IGNORE.match(entry.name):
+                        continue
+                    rel = f"{prefix}{entry.name}"
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append((Path(entry.path), rel + "/"))
+                    elif entry.is_file(follow_symlinks=False):
+                        found[rel] = entry.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return found
+
+
+def _has_real_files(folder: Path) -> bool:
+    try:
+        with os.scandir(folder) as it:
+            return any(not RAW_IGNORE.match(e.name) for e in it)
+    except OSError:
+        return False
+
+
+def raw_changes(record: Path, roots: dict[str, str], deep: bool = False) -> dict[str, Any] | None:
+    """Compare the raw folders with 初筛清单.csv since screening.
+
+    Default (ADR-0004: never walk 400 raw trees on every refresh): only the first level of each raw
+    folder, one directory listing per project; a client adding a new top folder or file is caught,
+    a file changed deep inside is not. deep=True walks every file (size compare) on demand."""
+    listing = record / "初筛清单.csv"
+    if not roots or not listing.is_file():
+        return None
+    if not deep:
+        import csv
+        top: dict[str, dict[str, int]] = {rid: {} for rid in roots}  # first segment -> size (-1 for a folder)
+        with listing.open(encoding="utf-8-sig", newline="") as fh:
+            for row in csv.DictReader(fh):
+                rid, rel = row.get("根目录") or "", (row.get("相对位置") or "").replace("\\", "/")
+                if rid not in top or not rel or (row.get("所属压缩包") or "").strip() or RAW_IGNORE.match(rel.rsplit("/", 1)[-1]):
+                    continue
+                head, _, rest = rel.partition("/")
+                try:
+                    top[rid][head] = -1 if rest else int(row.get("字节数") or -1)
+                except ValueError:
+                    top[rid][head] = -1
+        added = changed = missing = 0
+        for rid, path in roots.items():
+            seen: set[str] = set()
+            try:
+                with os.scandir(path) as it:
+                    entries = list(it)
+            except OSError:
+                continue
+            for entry in entries:
+                if RAW_IGNORE.match(entry.name):
+                    continue
+                seen.add(entry.name)
+                was = top[rid].get(entry.name)
+                if was is None:
+                    if entry.is_file() or _has_real_files(Path(entry.path)):
+                        added += 1
+                elif was >= 0 and entry.is_file() and entry.stat().st_size != was:
+                    changed += 1
+            missing += sum(1 for name in top[rid] if name not in seen)
+        return {"added": added, "changed": changed, "missing": missing, "depth": "top"}
+    import csv
+    known: dict[str, dict[str, int]] = {rid: {} for rid in roots}
+    with listing.open(encoding="utf-8-sig", newline="") as fh:
+        for row in csv.DictReader(fh):
+            rid, rel = row.get("根目录") or "", (row.get("相对位置") or "").replace("\\", "/")
+            if RAW_IGNORE.match(rel.rsplit("/", 1)[-1]):  # walk_files skips these too
+                continue
+            if rid in known and rel and not (row.get("所属压缩包") or "").strip():
+                try:
+                    known[rid][rel] = int(row.get("字节数") or -1)
+                except ValueError:
+                    known[rid][rel] = -1
+    added = changed = missing = 0
+    for rid, path in roots.items():
+        now = walk_files(Path(path))
+        was = known[rid]
+        added += sum(1 for rel in now if rel not in was)
+        missing += sum(1 for rel in was if rel not in now)
+        changed += sum(1 for rel, size in now.items() if rel in was and was[rel] >= 0 and was[rel] != size)
+    return {"added": added, "changed": changed, "missing": missing, "depth": "deep"}
+
+
+SUMMARY_SCHEMA = "kb-summary.v1"
+# What can change a summary's numbers without a new publish or health check.
+WATCHED_FILES = (
+    "01_工作台/10_项目基础信息.md", "04_文章任务/00_文章台账.md",
+    "05_数据与审核/20_知识库覆盖与缺口/01_知识库覆盖与缺口.md",
+    "05_数据与审核/50_运行记录/release-receipt.json",
+    "05_数据与审核/50_运行记录/compile-enterprise-knowledge-receipt.json",
+    "05_数据与审核/70_构建状态/kb-config.json", "05_数据与审核/70_构建状态/page-check/todo.jsonl",
+)
+WATCHED_DIRS = ("05_数据与审核/30_异常与待决定", "05_数据与审核/10_确认网页与反馈/交付客户")
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def summary_fresh(vault: Path, summary: dict[str, Any]) -> bool:
+    """True when kb-summary.json is newer than everything that feeds its numbers (a few stats, no reads)."""
+    if summary.get("schema") != SUMMARY_SCHEMA:
+        return False
+    written = _mtime(vault / STATE / "kb-summary.json")
+    newest = max((_mtime(vault / rel) for rel in WATCHED_FILES), default=0.0)
+    for rel in WATCHED_DIRS:
+        folder = vault / rel
+        newest = max(newest, _mtime(folder))
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    newest = max(newest, entry.stat().st_mtime)
+                    if entry.is_dir():
+                        with os.scandir(entry.path) as inner:
+                            for sub in inner:
+                                newest = max(newest, sub.stat().st_mtime)
+        except OSError:
+            continue
+    return written >= newest
+
+
+def stamp_text(value: Any) -> str:
+    """'20261215-103332' / '2026-12-15T10:33:32' / '2026-12-15 10:33' -> '2026-12-15 10:33' (sortable)."""
+    text = str(value or "")
+    if re.match(r"^\d{8}-\d{6}$", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:8]} {text[9:11]}:{text[11:13]}"
+    return text.replace("T", " ")[:16]
+
+
+def last_build_log(vault: Path) -> str:
+    """published_at of the last line of 知识库构建记录.jsonl (publish_vault.py appends one per publish)."""
+    path = vault / RUN_LOG / "知识库构建记录.jsonl"
+    try:
+        lines = [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+        return str(json.loads(lines[-1]).get("published_at") or "") if lines else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def website_text(info: dict[str, str]) -> str:
+    raw = info.get("官网", "")
+    m = re.search(r"https?://[^\s）)]+", raw)
+    return m.group(0) if m else raw
+
+
+def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep_links: bool = False,
+               raw_check: str = "top") -> dict[str, Any]:
+    m = VAULT_NAME.match(vault.name)
+    cfg = load_json(vault / STATE / "kb-config.json", {}) or {}
+    release = load_json(vault / RUN_LOG / "release-receipt.json", {}) or {}
+    compile_receipt = load_json(vault / RUN_LOG / "compile-enterprise-knowledge-receipt.json", {}) or {}
+    summary = load_json(vault / STATE / "kb-summary.json", {}) or {}
+    fresh = summary_fresh(vault, summary)
+    info = project_info(vault)
+    if fresh:  # ADR-0004 #8: the vault has not changed since kb-summary.json was written; skip re-reading it
+        unread = summary.get("unread_pages")  # None when the vault has no page-check todo list
+        ledgers = {k: dict(v) for k, v in (summary.get("ledgers") or {}).items()}
+        articles = {"total": summary.get("articles", 0), "missing_trace": 0}
+        site_pages, site_oldest = summary.get("website_pages", 0), summary.get("website_oldest") or None
+        site_stale = bool(site_oldest) and (datetime.now() - datetime.fromisoformat(site_oldest)).days > 31
+        coverage = {"unhandled_segments": summary.get("unhandled_segments", 0),
+                    "uncited_docs": summary.get("uncited_docs", 0), "section_summary": ""}
+    else:
+        unread = unread_pages(vault)
+        _, ledgers = kb_status.gather_ledgers_vault(vault)
+        articles = kb_status.gather_articles(vault, month)
+        site_pages, site_oldest, site_stale = kb_status.gather_website_vault(vault)
+        coverage = kb_status.gather_coverage_vault(vault)
+    mode = build_mode(cfg, release, unread)
+    # release-receipt.json is written only by batch-kb; a single compile publish or a repair publish updates
+    # compile-enterprise-knowledge-receipt.json and 知识库构建记录.jsonl only. The newest of them is the last publish.
+    release_at = stamp_text(release.get("released_at"))
+    published = max(release_at, stamp_text(compile_receipt.get("published_at")), stamp_text(last_build_log(vault)))
+    # A full link check reads every page and takes 15 s or more per vault over SMB, so the normal scan
+    # trusts the newest recorded counts (release receipt or kb-summary.json); --deep-links checks them live.
+    from_release = "broken_links" in release
+    from_summary = "broken_links" in summary
+    if from_release and from_summary and stamp_text(summary.get("generated_at")) > release_at:
+        from_release = False
+    if deep_links:
+        links, links_known = check_links(vault), True
+    elif from_release:
+        links = {"broken": int(release.get("broken_links") or 0), "wiki_broken": int(release.get("wiki_broken") or 0)}
+        links_known = True
+    elif from_summary:  # kb-summary.json from the last publish or health check (single builds too)
+        links = {"broken": int(summary.get("broken_links") or 0), "wiki_broken": int(summary.get("wiki_broken") or 0)}
+        links_known = True
+    else:
+        links, links_known = {"broken": 0, "wiki_broken": 0}, False
+    index_path = vault / "02_源资料/knowledge-index.sqlite"
+    vstate = {
+        "coverage": coverage, "links": links, "index_exists": index_path.is_file(), "token_days": None,
+        "ledger_counts": ledgers, "website_stale": site_stale, "website_oldest": site_oldest,
+        "external": None, "articles": articles,
+    }
+    light, issues = kb_status.classify_health(vstate)
+    if fresh and summary.get("reasons"):  # the summary's own check also saw month-only items (traces, external)
+        extra = [r for r in summary["reasons"] if r != "无异常" and not r.startswith("MinerU Token") and r not in issues]
+        issues = [i for i in issues if i != "无异常"] + extra
+        if extra and light.startswith("🟢"):
+            light = "🟡 待关注"
+    if mode == "极速版" and unread:
+        issues = [i for i in issues if i != "无异常"] + [f"极速版，{unread} 页没看图核对"]
+        if light.startswith("🟢"):
+            light = "🟡 待关注"
+    if mode == PARTIAL:
+        issues = [i for i in issues if i != "无异常"] + ["看图核对只做了一部分，其余页用的是文字层或 MinerU 初稿"]
+    if not links_known:
+        issues = [i for i in issues if i != "无异常"] + ["断链未体检（老库没有发布回执，可用 --deep-links 检查）"]
+    records = screen_records(vault, release)
+    raw_roots: list[str] = []
+    change: dict[str, Any] = {"added": 0, "changed": 0, "missing": 0, "depth": raw_check}
+    change_known = False
+    for rec in records:
+        roots = record_roots(Path(rec))
+        raw_roots += [r for r in roots.values() if r not in raw_roots]
+        diff = raw_changes(Path(rec), roots, deep=raw_check == "deep") if raw_check in ("top", "deep") else None
+        if diff is not None:
+            change_known = True
+            for k in ("added", "changed", "missing"):
+                change[k] += diff[k]
+    counts = {k: change[k] for k in ("added", "changed", "missing")}
+    if change_known and any(counts.values()):
+        unit = "项（第一层）" if raw_check == "top" else "份"
+        parts = [f"{label} {change[k]} {unit}" for k, label in (("added", "新增"), ("changed", "改动"), ("missing", "少了")) if change[k]]
+        issues = [i for i in issues if i != "无异常"] + ["原始资料有变化：" + "，".join(parts)]
+        if light.startswith("🟢"):
+            light = "🟡 待关注"
+    track, pages, replies = confirm_track(vault)
+    card = project_card(records)
+    placeholder = {"待指定", "内容运营（待指定）", "内容运营", "Codex"}
+    owner = next((o for o in (info.get("内容运营负责人"), release.get("owner"), summary.get("owner"), card.get("owner"))
+                  if o and o not in placeholder), "")
+    return {
+        "id": cfg.get("project_id") or (m.group(1) if m else ""),
+        "company": cfg.get("company") or (m.group(2) if m else vault.name),
+        "short": m.group(2) if m else vault.name,
+        "group": group,
+        "owner": owner or "未填写",
+        "status": "已发布·" + mode,
+        "mode": mode,
+        "light": {"🔴": "red", "🟡": "yellow", "🟢": "green"}.get(light[:1], "yellow"),
+        "issues": [i for i in issues if i != "无异常"],
+        "confirm": track,
+        "confirm_pages": pages,
+        "confirm_replies": replies,
+        "cus": ledgers.get("CUS", {}).get("pending", 0),
+        "mat": ledgers.get("MAT", {}).get("pending", 0),
+        "anm": ledgers.get("ANM", {}).get("pending", 0),
+        "broken": int(links.get("broken", 0)) + int(links.get("wiki_broken", 0)) if links_known else None,
+        "unread": unread or 0,
+        "articles": articles.get("total", 0),
+        "website": website_text(info),
+        "website_oldest": site_oldest or "",
+        "website_pages": site_pages,
+        "published": published,
+        "batch": release.get("batch_id", ""),
+        "has_release_receipt": bool(release),
+        "vault": str(vault),
+        "raw": "",
+        "raw_roots": raw_roots,
+        "records": records,
+        "raw_change": change if change_known else None,
+        "build_note": "",
+        "email_pkg": False,
+        "card_group": str(card.get("group") or ""),
+    }
+
+
+def project_card(records: list[str]) -> dict[str, Any]:
+    """项目卡.json of the vault's screening record (or beside an old 初筛包): group and owner are labels
+    that can change (ADR-0004 #3), so the board shows the vault under the card's group."""
+    try:
+        from claim_id import read_card  # compile-enterprise-knowledge/scripts is on sys.path
+    except ImportError:
+        return {}
+    for rec in records:
+        card = read_card(Path(rec))
+        if card:
+            return card
+    return {}
+
+
+def has_email_package(folder: Path) -> bool:
+    try:
+        for child in folder.iterdir():
+            name = child.name
+            if name.startswith("02_初筛包") or name.startswith("mail-manifest"):
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def not_created_yet(root: Path) -> bool:
+    """The folder is missing but its parent is reachable: a group that has no libraries / cards yet,
+    not an outage. Only an unreachable parent (share offline, no permission) is a read error."""
+    try:
+        return not root.exists() and root.parent.is_dir()
+    except OSError:
+        return False
+
+
+def subfolders(root: Path, label: str, errors: list[str]) -> list[Path]:
+    if not_created_yet(root):
+        return []
+    try:
+        return sorted(p for p in root.iterdir() if p.is_dir())
+    except OSError as exc:
+        errors.append(f"{label}目录无法读取，统计不完整（{root}）：{exc}")
+        return []
+
+
+def raw_projects(cfg: dict[str, Any], errors: list[str] | None = None) -> list[dict[str, Any]]:
+    """Each folder under a raw root is one client, except configured group containers."""
+    errors = [] if errors is None else errors
+    found = []
+    for root_cfg in cfg.get("raw_roots", []):
+        root = Path(root_cfg["path"])
+        containers = root_cfg.get("containers", {})
+        for child in subfolders(root, "原始资料", errors):
+            if child.name in containers:
+                for sub in subfolders(child, containers[child.name], errors):
+                    found.append({"path": sub, "group": containers[child.name]})
+            else:
+                found.append({"path": child, "group": root_cfg.get("group", "")})
+    return found
+
+
+def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def norm(p: str | Path) -> str:
+        return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/")
+
+    def linked(row: dict[str, Any], raw_path: Path) -> bool:
+        """The screening record names this raw folder (or a folder inside it) as one of its roots."""
+        rp = norm(raw_path)
+        return any(norm(r) == rp or norm(r).startswith(rp + os.sep) for r in row.get("raw_roots", []))
+
+    unmatched = []
+    for raw in raws:
+        hit = next((row for row in rows if not row["raw"] and linked(row, raw["path"])), None)
+        if hit is None:  # old 初筛包 do not record their raw folder: fall back to the client name
+            key = core_name(raw["path"].name)
+            for row in rows:
+                if row["raw"] or row.get("raw_roots"):
+                    continue
+                names = {core_name(row["company"]), core_name(row["short"])}
+                if any(n and (n in key or key in n) for n in names):
+                    hit = row
+                    hit["raw_by_name"] = True
+                    break
+        if hit:
+            hit["raw"] = str(raw["path"])
+            hit["email_pkg"] = has_email_package(raw["path"])
+        else:
+            unmatched.append(blank_row(raw["path"].name, raw["group"] or "未分组", str(raw["path"]),
+                                       has_email_package(raw["path"])))
+    return unmatched
+
+
+def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[str, Any]:
+    return {
+        "id": "", "company": name, "short": name, "group": group,
+        "owner": "未填写", "status": "未建库", "mode": "", "light": "grey", "issues": [],
+        "confirm": "—", "confirm_pages": [], "confirm_replies": [], "cus": 0, "mat": 0, "anm": 0,
+        "broken": 0, "unread": 0, "articles": 0, "website": "", "website_oldest": "", "website_pages": 0,
+        "published": "", "batch": "", "has_release_receipt": False, "vault": "", "raw": raw,
+        "raw_roots": [], "records": [], "raw_change": None, "build_note": "", "email_pkg": email_pkg,
+    }
+
+
+FAILED_STATES = {"失败", "需人处理"}
+STALLED = "进度停滞"
+STALL_HOURS = 24  # hub-config "stall_hours" overrides
+
+
+def apply_batch_reports(rows: list[dict[str, Any]], cfg: dict[str, Any], errors: list[str] | None = None) -> list[str]:
+    """Until progress cards exist, the batch-kb reports in _批量建库记录 are the only sign of builds that
+    failed or stopped. The newest report per client wins; published projects are already on the board."""
+    latest: dict[str, tuple[str, dict[str, Any], str]] = {}
+    seen = []
+    errors = [] if errors is None else errors
+    for root in cfg.get("batch_report_roots", []):
+        root = Path(root)
+        for folder in subfolders(root, "批量报告", errors):
+            report = folder / "03_批量建库报告.json"
+            try:
+                data = json.loads(report.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as exc:
+                errors.append(f"批量报告无法读取（{report}）：{exc}")
+                continue
+            when = str(data.get("generated_at") or report.parent.name)
+            submitter = report.parent.name.split("_")[-1] if report.parent.name.count("_") >= 2 else ""
+            seen.append(str(report))
+            for p in data.get("projects") or []:
+                name = str(p.get("公司名") or "").strip()
+                if name and (name not in latest or latest[name][0] < when):
+                    latest[name] = (when, p, submitter)
+    for name, (when, p, submitter) in latest.items():
+        state = str(p.get("状态") or "")
+        if state == "已发布共享":
+            continue
+        key = core_name(name)
+        built = next((r for r in rows if r["status"].startswith("已发布") and key and
+                      (key in core_name(r["company"]) or key in core_name(r["short"]))), None)
+        if built:  # published later by another run: the old failure no longer matters
+            continue
+        row = next((r for r in rows if r["status"] == "未建库" and key and key in core_name(r["short"])), None)
+        if row is None:
+            row = blank_row(name, "未分组", "")
+            rows.append(row)
+        failed = state in FAILED_STATES
+        row["status"] = "建库失败" if failed else "建库中"
+        row["light"] = "red" if failed else "grey"
+        row["mode"] = str(p.get("模式") or "")
+        row["batch"] = str(when)[:16]
+        if row["owner"] == "未填写" and submitter:
+            row["owner"] = submitter
+        note = "；".join(str(x) for x in (p.get("阶段"), p.get("问题类别"), p.get("说明")) if x)
+        row["build_note"] = note
+        if failed:
+            row["issues"].append(f"批量建库{state}：{note}" if note else f"批量建库{state}")
+    return seen
+
+
+def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors: list[str] | None = None) -> int:
+    """ADR-0004 progress cards (batch-kb writes one per project and computer into <组>\\_进度).
+    They are fresher than batch reports, so they win. Published vaults already have their own row."""
+    from progress_card import load_cards  # compile-enterprise-knowledge/scripts is on sys.path
+    newest: dict[str, dict[str, Any]] = {}
+    stall_hours = float(cfg.get("stall_hours", STALL_HOURS))
+    now = datetime.now()
+    for root in cfg.get("progress_roots", []):
+        if not_created_yet(Path(root)):
+            continue
+        for card in load_cards(root, errors=errors):
+            pid = str(card["project_id"])
+            if pid not in newest or str(newest[pid].get("updated_at")) < str(card.get("updated_at")):
+                newest[pid] = card
+
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.normpath(p)).rstrip("\\/") if p else ""
+
+    for pid, card in newest.items():
+        if card.get("skipped"):
+            continue
+        state = str(card.get("status") or "")
+        when = str(card.get("updated_at", ""))[:16].replace("T", " ")
+        failed = state in FAILED_STATES
+        try:
+            idle_hours = (now - datetime.fromisoformat(str(card.get("updated_at")))).total_seconds() / 3600
+        except (TypeError, ValueError):
+            idle_hours = 0.0
+        # A run nobody finished (closed the window, gave up) would show 建库中 forever: past stall_hours it is 停滞.
+        stalled = not failed and not state.startswith("已发布") and idle_hours > stall_hours
+        idle = f"{int(idle_hours // 24)} 天" if idle_hours >= 24 else f"{int(idle_hours)} 小时"
+        published = next((r for r in rows if r["id"] == pid and str(r["status"]).startswith("已发布")), None)
+        if published is not None:
+            # A published vault being updated (new materials, 补完整版) stays visible instead of vanishing.
+            if not state.startswith("已发布") and when > (published.get("published") or ""):
+                what = "更新失败" if failed else f"更新停滞（{idle}没动静）" if stalled else "正在更新"
+                note = f"{what}：" + "；".join(str(b) for b in (state, card.get("stage"), card.get("need_human") or card.get("note")) if b)
+                published["update_note"] = f"{note}（{card.get('host', '')} {when}）"
+                published["update_state"] = "failed" if failed else "stalled" if stalled else "running"
+                published["issues"].append(published["update_note"])
+                if failed:
+                    published["light"] = "red"
+                elif stalled and published["light"] == "green":
+                    published["light"] = "yellow"
+            continue
+        raw = norm(str(card.get("raw_dir") or ""))
+        row = next((r for r in rows if r["id"] == pid), None) or next(
+            (r for r in rows if not r["id"] and raw and norm(r["raw"]) == raw), None)
+        if row is None:
+            row = blank_row(str(card.get("company") or pid), str(card.get("group") or "未分组"), str(card.get("raw_dir") or ""))
+            rows.append(row)
+        outside = state.startswith("已发布")
+        if outside:
+            row["issues"].append("进度卡说已发布，但扫描范围里找不到这个库：把它所在的分组目录加进 hub-config 的 groups")
+        row["id"] = pid
+        row["company"] = row["short"] = str(card.get("company") or row["short"])
+        if card.get("group"):
+            row["group"] = str(card["group"])
+        if card.get("owner"):
+            row["owner"] = str(card["owner"])
+        row["status"] = "已发布（未纳入扫描）" if outside else "建库失败" if failed else STALLED if stalled else "建库中"
+        row["light"] = "red" if failed else "yellow" if outside or stalled else "grey"
+        row["idle"] = idle if stalled else ""
+        row["mode"] = str(card.get("mode") or "")
+        row["batch"] = str(card.get("batch") or "")
+        row["records"] = [card["record"]] if card.get("record") else row.get("records", [])
+        bits = [state, card.get("stage"), card.get("problem"), card.get("need_human") or card.get("note")]
+        row["build_note"] = "；".join(str(b) for b in bits if b) + f"（{card.get('host', '')} {str(card.get('updated_at', ''))[:16].replace('T', ' ')}）"
+        row["issues"] = [i for i in row["issues"] if not i.startswith("批量建库")]
+        if failed:
+            row["issues"].append("批量建库" + row["build_note"])
+    return len(newest)
+
+
+def claim_summary(cfg: dict[str, Any]) -> dict[str, Any]:
+    root = cfg.get("claim_root")
+    if not root:
+        return {}
+    from claim_id import project_id, taken_numbers
+    nums = taken_numbers(Path(root), missing_ok=False)
+    return {"root": root, "taken": len(nums), "highest": project_id(max(nums)) if nums else "",
+            "next": project_id(max(nums or {0}) + 1)}
+
+
+PILES = ("auto", "optimizer", "specialist", "client")
+
+
+def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str, Any]]]:
+    """Phase 2: sort every open problem into four piles (one project may sit in several).
+
+    auto        系统自动修   a script can fix it; the board shows the command to copy (dry run / check first)
+    optimizer   优化师跟进   the project's owner has to act
+    specialist  专员处理     the knowledge-base specialist has to act; tier 1 first
+    client      等待客户反馈 nothing to do on our side until the client answers
+    """
+    piles: dict[str, list[dict[str, Any]]] = {p: [] for p in PILES}
+    # One plain command that runs the same in cmd.exe, Windows PowerShell 5.1 and PowerShell 7 (no "cd /d … &&").
+    relink = f'python "{Path(scripts) / "kb_relink.py"}"'
+    for r in rows:
+        found: dict[str, list[tuple[int, str, str]]] = {p: [] for p in PILES}
+        vault = r["vault"]
+        if r["status"] == "未建库":
+            found["optimizer"].append((2, "只有原始资料，还没建库", ""))
+        elif r["status"] == "建库失败":
+            found["optimizer"].append((1, "批量建库没成功：" + (r["build_note"] or "看批量建库报告"), ""))
+        elif r["status"] == STALLED:
+            found["optimizer"].append((2, f"建库停了 {r.get('idle') or ''}没动静，继续做完或说明放弃：{r['build_note']}", ""))
+        elif r["status"] in ("建库中", "待核实"):
+            pass
+        elif r["status"] == "已发布（未纳入扫描）":
+            found["specialist"].append((2, "进度卡说已发布，但看板没扫到这个库：把它的分组目录加进 hub-config 的 groups", ""))
+        else:
+            change = r.get("raw_change") or {}
+            if any(change.get(k) for k in ("added", "changed", "missing")):
+                found["optimizer"].append((2, next(i for i in r["issues"] if i.startswith("原始资料有变化"))
+                                           + "，要增量更新知识库", ""))
+            if r.get("update_state") == "failed":  # a running update needs nobody; failed or stalled ones do
+                found["optimizer"].append((1, r["update_note"], ""))
+            elif r.get("update_state") == "stalled":
+                found["optimizer"].append((2, r["update_note"], ""))
+            if r["broken"] is None:
+                found["auto"].append((2, "断链还没体检", f'{relink} --vault "{vault}" --check'))
+            elif r["broken"]:
+                found["auto"].append((1, f"断链 {r['broken']}，先预演再修", f'{relink} --vault "{vault}" --dry-run'))
+            for issue in r["issues"]:
+                if issue.startswith("官网超"):
+                    found["auto"].append((3, issue, ""))
+                elif issue == "缺少检索索引":
+                    found["auto"].append((1, issue, ""))
+                elif issue.startswith("整理未处理段") or issue.startswith("项目号重复"):
+                    found["specialist"].append((1, issue, ""))
+            if r["confirm"] == NEW_REPLY:
+                found["specialist"].append((1, f"有 {len(r['confirm_replies'])} 份客户回传还没更新进库（先 apply_answers --dry-run 预演）", ""))
+            if r["mode"] == "极速版" and r["unread"]:
+                tier = 2 if r["articles"] else 3
+                why = f"补全完整版：{r['unread']} 页没看图" + (f"，已写 {r['articles']} 篇文章" if r["articles"] else "")
+                found["specialist"].append((tier, why, ""))
+            if r["owner"] == "未填写":
+                found["specialist"].append((3, "负责人没填", ""))
+            if r["cus"] and r["confirm"] in ("已出页", DONE_REPLY):
+                found["client"].append((2, f"确认页已出，{r['cus']} 个问题等客户回复", ""))
+            elif r["cus"] and r["confirm"] == "未出页":
+                # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
+                if r["mode"] == "极速版":
+                    found["optimizer"].append((3, f"{r['cus']} 个问题待问客户，要发客户时再出确认页", ""))
+                else:
+                    found["optimizer"].append((2, f"{r['cus']} 个问题要问客户，还没出确认页", ""))
+        for pile, hits in found.items():
+            if not hits:
+                continue
+            piles[pile].append({
+                "id": r["id"], "short": r["short"], "group": r["group"], "owner": r["owner"],
+                "tier": min(h[0] for h in hits), "why": "；".join(h[1] for h in hits),
+                "cmds": [h[2] for h in hits if h[2]],
+            })
+    for items in piles.values():
+        items.sort(key=lambda x: (x["tier"], x["group"], x["id"] or "~", x["short"]))
+    return piles
+
+
+def render(template: str, payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    return template.replace("/*__HUB_DATA__*/null", data)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Path | None = None,
+         raw_check: str = "top") -> dict[str, Any]:
+    group_out = group_out or out
+    kb_status, check_links = import_kb_status(Path(cfg["compile_scripts"]))
+    month = datetime.now().strftime("%Y-%m")
+    rows, errors = [], []
+    offline = {}
+    configured = {g["name"] for g in cfg.get("groups", [])}
+    for grp in cfg.get("groups", []):
+        root = Path(grp["vault_root"])
+        previous = len(errors)
+        folders = subfolders(root, grp["name"], errors)
+        if len(errors) != previous:
+            offline[grp["name"]] = errors[-1]
+        for vault in folders:
+            if not VAULT_NAME.match(vault.name):
+                continue
+            try:
+                row = scan_vault(vault, grp["name"], kb_status, check_links, month, deep_links, raw_check)
+            except Exception as exc:  # one broken vault must not stop the scan
+                errors.append(f"{vault.name}: {exc}")
+                continue
+            # A shared folder holds several groups' vaults: the project card says whose it is.
+            if row.get("card_group") in configured and row["card_group"] != row["group"]:
+                row["folder_group"], row["group"] = row["group"], row["card_group"]
+            rows.append(row)
+    rows += match_raw(rows, raw_projects(cfg, errors))
+    reports = apply_batch_reports(rows, cfg, errors)
+    cards = apply_progress_cards(rows, cfg, errors)
+    for row in rows:
+        if row["group"] in offline and not row["vault"]:
+            row["issues"].append("分组知识库目录离线，本次无法核实发布状态")
+            if row["status"] in ("未建库", "已发布（未纳入扫描）"):
+                row["status"] = "待核实"
+                row["issues"] = [i for i in row["issues"] if "加进 hub-config" not in i]
+    ids: dict[str, list[str]] = {}
+    for r in rows:
+        if r["id"]:
+            ids.setdefault(r["id"], []).append(f"{r['group']}/{r['short']}")
+    dupes = {k: v for k, v in ids.items() if len(v) > 1}
+    for r in rows:
+        if r["id"] in dupes:
+            r["issues"].append("项目号重复：" + "、".join(dupes[r["id"]]))
+            if r["light"] == "green":
+                r["light"] = "yellow"
+    generated = datetime.now().strftime("%Y-%m-%d %H:%M")
+    template = TEMPLATE.read_text(encoding="utf-8")
+    try:
+        claims = claim_summary(cfg)
+    except OSError as exc:
+        errors.append(f"发号机无法读取（{cfg.get('claim_root')}）：{exc}")
+        claims = {}
+    base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
+            "claims": claims}
+    scripts = cfg["compile_scripts"]
+    piles = triage(rows, scripts)
+    # Every configured group gets a board, even before its first library, so its members can open it.
+    groups = sorted({r["group"] for r in rows} | set(offline) | {g["name"] for g in cfg.get("groups", [])})
+    for g in groups:
+        if g == "未分组":  # folders nobody has claimed yet only show on the specialist's board
+            continue
+        sub = [r for r in rows if r["group"] == g]
+        sub_base = {**base, "errors": [offline[g]] if g in offline else [], "dupes": {}, "claims": {}}  # the specialist's scan notes stay on the main board
+        path = group_out / f"{g}看板.html"
+        try:
+            write_atomic(path, render(template, {**sub_base, "scope": g, "rows": sub, "piles": triage(sub, scripts)}))
+        except OSError as exc:
+            errors.append(f"{g}分组看板写入失败（{path}）：{exc}")
+    write_atomic(out / "总看板.html", render(template, {**base, "scope": "全部", "rows": rows, "piles": piles}))
+    write_atomic(out / "hub-index.json", json.dumps({**base, "rows": rows, "piles": piles}, ensure_ascii=False, indent=2))
+    counts = {p: len(v) for p, v in piles.items()}
+    return {"rows": len(rows), "groups": groups, "piles": counts, "errors": errors, "dupes": dupes,
+            "batch_reports": len(reports), "progress_cards": cards, "claims": base["claims"],
+            "out": str(out), "group_out": str(group_out)}
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("scan", help="Scan read-only and write the dashboards")
+    s.add_argument("--config", required=True, help="hub-config.json")
+    s.add_argument("--out", required=True, help="Folder for the dashboards")
+    s.add_argument("--group-out", help="Folder for the group boards (default: --out)")
+    s.add_argument("--deep-links", action="store_true", help="Check every link live (slow over SMB)")
+    raw = s.add_mutually_exclusive_group()
+    raw.add_argument("--no-raw-check", action="store_true", help="Skip comparing raw folders with 初筛清单.csv")
+    raw.add_argument("--deep-raw-check", action="store_true",
+                     help="Compare every raw file (slow over SMB); default looks at the first level only")
+    args = parser.parse_args()
+    cfg = load_json(Path(args.config))
+    if not cfg:
+        raise SystemExit(f"读不到配置：{args.config}")
+    group_out = Path(args.group_out) if args.group_out else None
+    raw_check = "off" if args.no_raw_check else "deep" if args.deep_raw_check else "top"
+    print(json.dumps(scan(cfg, Path(args.out), args.deep_links, group_out, raw_check),
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

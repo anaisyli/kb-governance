@@ -1,0 +1,27 @@
+{
+  "label": "示例共享盘",
+  "compile_scripts": "<本机Skills目录>\\compile-enterprise-knowledge\\scripts",
+  "stall_hours": 24,
+  "groups": [
+    {"name": "一组", "vault_root": "\\\\<共享服务器>\\<共享目录>\\知识库\\一组"},
+    {"name": "二组", "vault_root": "\\\\<共享服务器>\\<共享目录>\\知识库\\二组"}
+  ],
+  "claim_root": "\\\\<共享服务器>\\<共享目录>\\_发号机",
+  "progress_roots": [
+    "\\\\<共享服务器>\\<共享目录>\\_进度\\一组",
+    "\\\\<共享服务器>\\<共享目录>\\_进度\\二组"
+  ],
+  "batch_report_roots": [
+    "\\\\<共享服务器>\\<共享目录>\\SEO-Runs\\_批量建库记录"
+  ],
+  "raw_roots": [
+    {
+      "path": "\\\\<共享服务器>\\<共享目录>\\原始资料",
+      "group": "未分组",
+      "containers": {
+        "一组": "一组",
+        "二组": "二组"
+      }
+    }
+  ]
+}
