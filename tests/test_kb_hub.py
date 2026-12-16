@@ -184,9 +184,18 @@ class HubTests(unittest.TestCase):
         self.assertEqual(kb_hub.build_mode({"express_mode": True}, {}, 0), "极速版")
         self.assertEqual(kb_hub.build_mode({"page_check": {"skip": "极速版暂跳过看图核对，二期可补全"}}, {}, 0), "极速版")
         self.assertEqual(kb_hub.build_mode({}, {}, 0), "完整版")
-        unbuilt = kb_hub.blank_row("丙企业知识库(2)", "四组", "")
+        unbuilt = kb_hub.blank_row("丙企业知识库(2)", "四组", r"\\s\raw\丙")
         self.assertEqual(unbuilt["short"], "丙")
-        self.assertEqual(kb_hub.triage([unbuilt], r"C:\s")["optimizer"][0]["sub"], "unbuilt")
+        fresh_unbuilt = {**unbuilt, "raw_uploaded": "2026-12-14", "raw_age_days": 2}
+        fresh_piles = kb_hub.triage([fresh_unbuilt], r"C:\s")
+        self.assertEqual(fresh_piles["optimizer"][0]["sub"], "unbuilt")
+        self.assertEqual(fresh_piles["optimizer"][0]["raw"], r"\\s\raw\丙")
+        overdue_unbuilt = {**unbuilt, "raw_uploaded": "2026-12-01", "raw_age_days": 15}
+        overdue_piles = kb_hub.triage([overdue_unbuilt], r"C:\s")
+        self.assertEqual(overdue_piles["optimizer"], [])
+        self.assertEqual(overdue_piles["specialist"][0]["sub"], "unbuilt_overdue")
+        self.assertEqual(overdue_piles["specialist"][0]["raw"], r"\\s\raw\丙")
+        self.assertIn("已放 15 天未建库", overdue_piles["specialist"][0]["why"])
 
     def test_followups_persist_and_clear(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -553,9 +553,23 @@ def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[di
             hit["raw"] = str(raw["path"])
             hit["email_pkg"] = has_email_package(raw["path"])
         else:
-            unmatched.append(blank_row(raw["path"].name, raw["group"] or "未分组", str(raw["path"]),
-                                       has_email_package(raw["path"])))
+            row = blank_row(raw["path"].name, raw["group"] or "未分组", str(raw["path"]),
+                            has_email_package(raw["path"]))
+            row["raw_uploaded"], row["raw_age_days"] = raw_upload_info(raw["path"])
+            unmatched.append(row)
     return unmatched
+
+
+UNBUILT_ESCALATE_DAYS = 7  # hub-config "unbuilt_escalate_days" overrides
+
+
+def raw_upload_info(folder: Path) -> tuple[str, int | None]:
+    """Return (YYYY-MM-DD, age_days) from the raw folder's own mtime (when uploaded/updated on the share)."""
+    try:
+        dt = datetime.fromtimestamp(folder.stat().st_mtime)
+    except OSError:
+        return "", None
+    return dt.strftime("%Y-%m-%d"), max(0, (datetime.now() - dt).days)
 
 
 def clean_short_name(name: str) -> str:
@@ -570,6 +584,7 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
         "confirm": "—", "confirm_pages": [], "confirm_replies": [], "cus": 0, "mat": 0, "anm": 0,
         "broken": 0, "unread": 0, "articles": 0, "website": "", "website_oldest": "", "website_pages": 0,
         "published": "", "batch": "", "has_release_receipt": False, "vault": "", "raw": raw,
+        "raw_uploaded": "", "raw_age_days": None,
         "raw_roots": [], "records": [], "raw_change": None, "build_note": "", "email_pkg": email_pkg,
     }
 
@@ -853,7 +868,8 @@ PILES = ("auto", "optimizer", "specialist", "client")
 
 
 def triage(rows: list[dict[str, Any]], scripts: str,
-           followups: dict[str, dict[str, str]] | None = None) -> dict[str, list[dict[str, Any]]]:
+           followups: dict[str, dict[str, str]] | None = None,
+           escalate_days: int = UNBUILT_ESCALATE_DAYS) -> dict[str, list[dict[str, Any]]]:
     """Phase 2: sort every open problem into four piles (one project may sit in several).
 
     auto        系统自动修   a script can fix it; the board shows the command to copy (dry run / check first)
@@ -868,14 +884,23 @@ def triage(rows: list[dict[str, Any]], scripts: str,
     for r in rows:
         found: dict[str, list[tuple[int, str, str]]] = {p: [] for p in PILES}
         opt_subs: list[str] = []
+        spec_subs: list[str] = []
         client_handoff = False
         client_handoff_kind = ""
         opt_handoff_cus = 0
         spec_handoff_cus = 0
         vault = r["vault"]
         if r["status"] == "未建库":
-            found["optimizer"].append((2, "只有原始资料，还没建库", ""))
-            opt_subs.append("unbuilt")
+            age = r.get("raw_age_days")
+            up = (r.get("raw_uploaded") or "")[5:]
+            if age is not None and age >= escalate_days:
+                when = f"（上传于 {up}）" if up else ""
+                found["specialist"].append((2, f"原始资料已放 {age} 天未建库{when}，请跟优化师确认后由专员建库", ""))
+                spec_subs.append("unbuilt_overdue")
+            else:
+                msg = f"原始资料上传于 {up}（{age} 天），待优化师建库" if (up and age is not None) else "只有原始资料，还没建库"
+                found["optimizer"].append((2, msg, ""))
+                opt_subs.append("unbuilt")
         elif r["status"] == STUCK:
             found["optimizer"].append((1, "建库停下来等人处理：" + (r["build_note"] or "看批量建库报告"), ""))
             opt_subs.append("stuck")
@@ -886,6 +911,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             pass
         elif r["status"] == "已发布（未纳入扫描）":
             found["specialist"].append((2, "进度卡说已发布，但看板没扫到这个库：把它的分组目录加进 hub-config 的 groups", ""))
+            spec_subs.append("review")
         else:
             change = r.get("raw_change") or {}
             if any(change.get(k) for k in ("added", "changed", "missing")):
@@ -909,15 +935,19 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     found["auto"].append((1, issue, ""))
                 elif issue.startswith("整理未处理段") or issue.startswith("项目号重复"):
                     found["specialist"].append((1, issue, ""))
+                    spec_subs.append("review")
             if r["confirm"] == NEW_REPLY:
                 found["specialist"].append((1, f"有 {len(r['confirm_replies'])} 份客户回传还没更新进库（先 apply_answers --dry-run 预演）", ""))
+                spec_subs.append("review")
             if r["mode"] == "极速版":
                 tier = 2 if r["articles"] else 3
                 detail = f"{r['unread']} 页未看图" if r["unread"] else "无需看图，待补内部决策页与客户确认页"
                 why = f"补全完整版 · {detail}" + (f"（已写 {r['articles']} 篇）" if r["articles"] else "")
                 found["specialist"].append((tier, why, ""))
+                spec_subs.append("upgrade")
             if r["owner"] == "未填写":
                 found["specialist"].append((3, "负责人没填", ""))
+                spec_subs.append("review")
             cus_total = r.get("cus", 0)
             cus_verify = r.get("cus_verify", 0)
             cus_awaiting = r.get("cus_awaiting", 0)
@@ -939,6 +969,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     client_handoff_kind = "followup"
                 else:
                     found["specialist"].append((1, f"客户回传后还剩 {leftover} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
+                    spec_subs.append("review")
                     spec_handoff_cus = leftover
                 if replied:
                     cus_awaiting = 0
@@ -963,6 +994,8 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
+        spec_rank = {"review": 0, "unbuilt_overdue": 1, "upgrade": 2}
+        primary_spec_sub = min(spec_subs, key=lambda s: spec_rank.get(s, 9)) if spec_subs else ""
         for pile, hits in found.items():
             if not hits:
                 continue
@@ -975,9 +1008,16 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 item["sub"] = primary_opt_sub
                 if opt_handoff_cus:
                     item["handoff_cus"] = opt_handoff_cus
-            elif pile == "specialist" and spec_handoff_cus:
-                item["handoff_cus"] = spec_handoff_cus
-                item["handoff_kind"] = "followup"
+                if primary_opt_sub == "unbuilt" and r.get("raw"):
+                    item["raw"] = r["raw"]
+            elif pile == "specialist":
+                if primary_spec_sub:
+                    item["sub"] = primary_spec_sub
+                if spec_handoff_cus:
+                    item["handoff_cus"] = spec_handoff_cus
+                    item["handoff_kind"] = "followup"
+                if primary_spec_sub == "unbuilt_overdue" and r.get("raw"):
+                    item["raw"] = r["raw"]
             elif pile == "client" and client_handoff:
                 item["sub"] = "handoff"
                 if client_handoff_kind:
@@ -1094,7 +1134,8 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
     base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
             "claims": claims, "index_path": str(out / "hub-index.json"), "followups": followups}
     scripts = cfg["compile_scripts"]
-    piles = triage(rows, scripts, followups)
+    escalate_days = int(cfg.get("unbuilt_escalate_days") or UNBUILT_ESCALATE_DAYS)
+    piles = triage(rows, scripts, followups, escalate_days=escalate_days)
     # Every configured group gets a board, even before its first library, so its members can open it.
     groups = sorted({r["group"] for r in rows} | set(offline) | {g["name"] for g in cfg.get("groups", [])})
     for g in groups:
@@ -1104,7 +1145,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
         sub_base = {**base, "errors": [offline[g]] if g in offline else [], "dupes": {}, "claims": {}}  # the specialist's scan notes stay on the main board
         path = group_out / f"{g}看板.html"
         try:
-            write_atomic(path, render(template, {**sub_base, "scope": g, "rows": sub, "piles": triage(sub, scripts, followups)}))
+            write_atomic(path, render(template, {**sub_base, "scope": g, "rows": sub, "piles": triage(sub, scripts, followups, escalate_days=escalate_days)}))
         except OSError as exc:
             errors.append(f"{g}分组看板写入失败（{path}）：{exc}")
     write_atomic(out / "总看板.html", render(template, {**base, "scope": "全部", "rows": rows, "piles": piles}))

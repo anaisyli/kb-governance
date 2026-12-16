@@ -60,8 +60,10 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .tier li:hover{outline:1px solid var(--accent)}
 .tier li b{font-weight:600}.tier li div{color:var(--muted);font-size:12px}
 .tier li.notified{opacity:.72}
-.sub-hd{font-size:11px;font-weight:600;color:var(--muted);margin:8px 0 4px;padding-bottom:2px;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between}
+.sub-hd{font-size:11px;font-weight:600;color:var(--muted);margin:8px 0 4px;padding-bottom:2px;border-bottom:1px dashed var(--line);display:flex;align-items:center;gap:6px}
 .sub-hd:first-child{margin-top:0}
+.sub-hd .sub-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:5px;padding:1px 6px;cursor:pointer;font-size:10px;font-weight:500}
+.sub-hd .sub-copy:hover{border-color:var(--accent);color:var(--accent)}
 .opt-fold{margin-top:8px;font-size:12px;color:var(--muted)}
 .opt-fold summary{cursor:pointer;padding:4px 0;user-select:none}
 .opt-fold ul{max-height:180px;margin-top:4px}
@@ -207,14 +209,19 @@ $('groups').innerHTML = groupNames.map(g => {
 
 const PILES = [
   ['t3','auto','系统自动修','脚本能修；点右上角复制整堆指令交给 AI，先预演'],
-  ['t2','optimizer','优化师跟进','按动作分组；已出确认页的点「标记已通知」会自动转入右侧等待客户'],
-  ['t1','specialist','专员处理','知识库专员要动手，紧急的排前面'],
+  ['t2','optimizer','优化师跟进','按动作拆组，每组可单独复制指令；未建库满 7 天自动转专员'],
+  ['t1','specialist','专员处理','按动作拆组，每组可单独复制指令（超 7 天未建库可一键复制建库指令）'],
   ['t4','client','等待客户反馈','含已交优化师的确认页；满 3 天未动会高亮提醒可催一下'],
 ];
 const OPT_SUBS = [
-  ['stuck','卡住 / 资料更新'],
-  ['confirm','待出 / 待发确认页'],
-  ['unbuilt','待建库'],
+  ['stuck','卡住 / 资料更新','复制指令'],
+  ['confirm','待出 / 待发确认页','复制确认页指令'],
+  ['unbuilt','待建库（7 天内）','复制建库指令'],
+];
+const SPEC_SUBS = [
+  ['review','回传 / 核对处理','复制处理指令'],
+  ['unbuilt_overdue','超 7 天未建库（转专员）','复制建库指令'],
+  ['upgrade','补全完整版','复制补全指令'],
 ];
 const LV = {1:'急',2:'中',3:'缓'};
 const FU_STORAGE = 'kb_hub_followups_v1';
@@ -246,9 +253,28 @@ function pilePrompt(k, list) {
   };
   return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
 }
+function subPrompt(k, sk, list) {
+  const idx = DATA.index_path || 'hub-index.json';
+  const scope = isAll ? '全部组' : `「${DATA.scope}」`;
+  const names = list.slice(0, 12).map(x => (x.id ? x.id + ' ' : '') + x.short).join('、') + (list.length > 12 ? ` 等 ${list.length} 项` : '');
+  const rawList = list.filter(x => x.raw).map(x => `${x.short}：${x.raw}`).join('；');
+  if (sk === 'unbuilt' || sk === 'unbuilt_overdue') {
+    const prefix = sk === 'unbuilt_overdue'
+      ? `这些原始资料已上传满 7 天未建库（范围：${scope}，共 ${list.length} 项：${names}），先列出清单方便我跟优化师确认，同时直接用 batch-kb 跑阶段 1 预检出勾选页`
+      : `请用 batch-kb 对以下待建库项目跑阶段 1 预检并生成勾选确认页（范围：${scope}，共 ${list.length} 项：${names}）`;
+    return `${prefix}，不要直接发布，等我勾选确认后再建库。${rawList ? `原始资料路径：${rawList}。` : `目录见 ${idx} 的 piles.${k}。`}`;
+  }
+  const map = {
+    stuck: '只处理「卡住 / 资料更新」这几项：停滞或需人处理的先读报告说明卡点；原始资料有变动的准备增量更新方案。先汇总等我确认再动手。',
+    confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出确认页的核对路径方便我发给优化师。',
+    review: '只处理「回传 / 核对处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
+    upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
+  };
+  return `读取 ${idx} 的 piles.${k}（子组：${sk}，范围：${scope}，共 ${list.length} 项：${names}）。${map[sk] || ''}`;
+}
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
-  const showFu = k === 'optimizer' || (k === 'specialist' && x.handoff_cus) || k === 'client';
+  const showFu = k === 'optimizer' || (k === 'specialist' && (x.handoff_cus || x.sub === 'unbuilt_overdue')) || k === 'client';
   const fu = showFu ? fuMap[key] : null;
   const age = fu ? fuAgeDays(fu.at) : 0;
   const stale = fu && age >= 3;
@@ -260,7 +286,7 @@ function renderPileCard(x, k, fuMap) {
     ? `<button class="fu-btn" data-fu="${esc(key)}" data-owner="${esc(x.owner || '')}">${fu ? '撤回通知' : '标记已通知'}</button>`
     : '';
   const fuRow = (fuBadge || fuBtn) ? `<div class="fu-row">${fuBadge}${fuBtn}</div>` : '';
-  return `<li class="${(k === 'optimizer' && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
+  return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
     (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
 }
 function drawPiles() {
@@ -310,19 +336,30 @@ function drawPiles() {
     if (k === 'optimizer') {
       const mainList = rawList.filter(x => x.sub !== 'express_note');
       const expressList = rawList.filter(x => x.sub === 'express_note');
-      const copyBtn = mainList.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, mainList))}">复制整堆指令</button>` : '';
       const cntHtml = `<span class="pile-cnt">${mainList.length}${expressList.length ? ` <small>+${expressList.length} 备忘</small>` : ''}</span>`;
-      const bodyParts = OPT_SUBS.map(([sk, stitle]) => {
+      const bodyParts = OPT_SUBS.map(([sk, stitle, sbtn]) => {
         const subItems = mainList.filter(x => (x.sub || 'unbuilt') === sk)
           .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
         if (!subItems.length) return '';
-        return `<div class="sub-hd"><span>${stitle}</span><span>${subItems.length}</span></div>`
+        const scopy = `<button class="sub-copy" data-copy="${esc(subPrompt(k, sk, subItems))}">${sbtn}</button>`;
+        return `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${scopy}</div>`
           + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
       }).filter(Boolean).join('');
       const foldHtml = expressList.length
         ? `<details class="opt-fold"><summary>极速版备忘（${expressList.length} 项，极速版暂未出页）</summary><ul>${expressList.map(x => renderPileCard(x, k, fuMap)).join('')}</ul></details>`
         : '';
-      return `<div class="tier ${c}"><h3><span>${t}</span>${cntHtml}${copyBtn}</h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无待办</div>'}</ul>${foldHtml}</div>`;
+      return `<div class="tier ${c}"><h3><span>${t}</span>${cntHtml}</h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无待办</div>'}</ul>${foldHtml}</div>`;
+    }
+    if (k === 'specialist') {
+      const bodyParts = SPEC_SUBS.map(([sk, stitle, sbtn]) => {
+        const subItems = rawList.filter(x => (x.sub || 'review') === sk)
+          .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
+        if (!subItems.length) return '';
+        const scopy = `<button class="sub-copy" data-copy="${esc(subPrompt(k, sk, subItems))}">${sbtn}</button>`;
+        return `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${scopy}</div>`
+          + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
+      }).filter(Boolean).join('');
+      return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${rawList.length}</span></h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无</div>'}</ul></div>`;
     }
     const copyBtn = rawList.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, rawList))}">复制整堆指令</button>` : '';
     return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${rawList.length}</span>${copyBtn}</h3><div class="hint">${hint}</div><ul>${
