@@ -71,11 +71,14 @@ PARTIAL = "完整版（部分核对）"
 
 
 def build_mode(cfg: dict[str, Any], release: dict[str, Any], unread: int | None) -> str:
-    """极速版 comes from kb-config's express_mode flag; a full build that recorded a page_check
-    skip (e.g. published after part of the page check) is 完整版（部分核对）."""
+    """极速版 comes from kb-config's express_mode flag (or 极速版 page_check skip);
+    0 unread pages alone does NOT make an express build 完整版 because it still skipped
+    the two confirmation pages (internal decision + customer confirmation)."""
     skip = str((cfg.get("page_check") or {}).get("skip") or "")
-    if cfg.get("express_mode") or skip.startswith("极速版") or release.get("build_mode") == "极速版":
-        return "完整版" if unread == 0 else "极速版"
+    if cfg.get("express_mode") or skip.startswith("极速版"):
+        return "极速版"
+    if release.get("build_mode") == "极速版" and unread:
+        return "极速版"
     return PARTIAL if skip else "完整版"
 
 
@@ -386,8 +389,9 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         issues = [i for i in issues if i != "无异常"] + extra
         if extra and light.startswith("🟢"):
             light = "🟡 待关注"
-    if mode == "极速版" and unread:
-        issues = [i for i in issues if i != "无异常"] + [f"极速版，{unread} 页没看图核对"]
+    if mode == "极速版":
+        note = f"极速版，{unread} 页没看图核对" if unread else "极速版，暂未补全内部决策页与客户确认页"
+        issues = [i for i in issues if i != "无异常"] + [note]
         if light.startswith("🟢"):
             light = "🟡 待关注"
     if mode == PARTIAL:
@@ -907,9 +911,10 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     found["specialist"].append((1, issue, ""))
             if r["confirm"] == NEW_REPLY:
                 found["specialist"].append((1, f"有 {len(r['confirm_replies'])} 份客户回传还没更新进库（先 apply_answers --dry-run 预演）", ""))
-            if r["mode"] == "极速版" and r["unread"]:
+            if r["mode"] == "极速版":
                 tier = 2 if r["articles"] else 3
-                why = f"补全完整版 · {r['unread']} 页未看图" + (f"（已写 {r['articles']} 篇）" if r["articles"] else "")
+                detail = f"{r['unread']} 页未看图" if r["unread"] else "无需看图，待补内部决策页与客户确认页"
+                why = f"补全完整版 · {detail}" + (f"（已写 {r['articles']} 篇）" if r["articles"] else "")
                 found["specialist"].append((tier, why, ""))
             if r["owner"] == "未填写":
                 found["specialist"].append((3, "负责人没填", ""))

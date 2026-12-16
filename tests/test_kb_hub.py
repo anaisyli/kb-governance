@@ -178,7 +178,12 @@ class HubTests(unittest.TestCase):
         self.assertTrue(any("确认页已发，1 个问题等客户回复" in x["why"] for x in never["client"]))
         express_row = {**kb_hub.blank_row("乙", "三组", ""), "id": "P-014", "status": "已发布·极速版", "mode": "极速版",
                        "confirm": "未出页", "cus": 2, "cus_unsent": 2}
-        self.assertEqual(kb_hub.triage([express_row], r"C:\s")["optimizer"][0]["sub"], "express_note")
+        exp_piles = kb_hub.triage([express_row], r"C:\s")
+        self.assertEqual(exp_piles["optimizer"][0]["sub"], "express_note")
+        self.assertTrue(any("无需看图，待补内部决策页与客户确认页" in x["why"] for x in exp_piles["specialist"]))
+        self.assertEqual(kb_hub.build_mode({"express_mode": True}, {}, 0), "极速版")
+        self.assertEqual(kb_hub.build_mode({"page_check": {"skip": "极速版暂跳过看图核对，二期可补全"}}, {}, 0), "极速版")
+        self.assertEqual(kb_hub.build_mode({}, {}, 0), "完整版")
         unbuilt = kb_hub.blank_row("丙企业知识库(2)", "四组", "")
         self.assertEqual(unbuilt["short"], "丙")
         self.assertEqual(kb_hub.triage([unbuilt], r"C:\s")["optimizer"][0]["sub"], "unbuilt")
