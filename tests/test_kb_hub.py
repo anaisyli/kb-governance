@@ -155,6 +155,20 @@ class HubTests(unittest.TestCase):
         self.assertTrue(any("2 个问题要问客户，还没出确认页" in x["why"] for x in no_page["optimizer"]))
         never = kb_hub.triage([{**row, "confirm": "已出页", "cus_verify": 0, "cus_unsent": 0, "cus": 1}], r"C:\s")
         self.assertTrue(any("等客户第一次回复" in x["why"] for x in never["client"]))
+        self.assertEqual(piles["optimizer"][0]["sub"], "confirm")
+        express_row = {**kb_hub.blank_row("乙", "三组", ""), "id": "P-014", "status": "已发布·极速版", "mode": "极速版",
+                       "confirm": "未出页", "cus": 2, "cus_unsent": 2}
+        self.assertEqual(kb_hub.triage([express_row], r"C:\s")["optimizer"][0]["sub"], "express_note")
+        self.assertEqual(kb_hub.triage([kb_hub.blank_row("丙", "四组", "")], r"C:\s")["optimizer"][0]["sub"], "unbuilt")
+
+    def test_followups_persist_and_clear(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            kb_hub.update_followup(out, "P-005", to="负责人甲", note="已发待确认问题", at="2026-12-16")
+            loaded = kb_hub.load_followups(out)
+            self.assertEqual(loaded["P-005"]["to"], "负责人甲")
+            kb_hub.update_followup(out, "P-005", clear=True)
+            self.assertEqual(kb_hub.load_followups(out), {})
 
     def test_project_card_group_moves_vault_out_of_shared_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

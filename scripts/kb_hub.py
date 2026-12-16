@@ -856,13 +856,17 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
     relink = f'python "{Path(scripts) / "kb_relink.py"}"'
     for r in rows:
         found: dict[str, list[tuple[int, str, str]]] = {p: [] for p in PILES}
+        opt_subs: list[str] = []
         vault = r["vault"]
         if r["status"] == "未建库":
             found["optimizer"].append((2, "只有原始资料，还没建库", ""))
+            opt_subs.append("unbuilt")
         elif r["status"] == STUCK:
             found["optimizer"].append((1, "建库停下来等人处理：" + (r["build_note"] or "看批量建库报告"), ""))
+            opt_subs.append("stuck")
         elif r["status"] == STALLED:
             found["optimizer"].append((2, f"建库停了 {r.get('idle') or ''}没动静，继续做完或说明放弃：{r['build_note']}", ""))
+            opt_subs.append("stuck")
         elif r["status"] in ("建库中", "待核实"):
             pass
         elif r["status"] == "已发布（未纳入扫描）":
@@ -872,10 +876,13 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
             if any(change.get(k) for k in ("added", "changed", "missing")):
                 found["optimizer"].append((2, next(i for i in r["issues"] if i.startswith("原始资料有变化"))
                                            + "，要增量更新知识库", ""))
+                opt_subs.append("stuck")
             if r.get("update_state") == "failed":  # a running update needs nobody; failed or stalled ones do
                 found["optimizer"].append((1, r["update_note"], ""))
+                opt_subs.append("stuck")
             elif r.get("update_state") == "stalled":
                 found["optimizer"].append((2, r["update_note"], ""))
+                opt_subs.append("stuck")
             if r["broken"] is None:
                 found["auto"].append((2, "断链还没体检", f'{relink} --vault "{vault}" --check'))
             elif r["broken"]:
@@ -915,21 +922,59 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["confirm"] != "未出页":  # a page exists: these questions were added or exported but not sent
                     found["optimizer"].append((2, f"{cus_unsent} 个问题已整理好，还没发给客户", ""))
+                    opt_subs.append("confirm")
                 elif r["mode"] == "极速版":
                     found["optimizer"].append((3, f"{cus_unsent} 个问题待问客户，要发客户时再出确认页", ""))
+                    opt_subs.append("express_note")
                 else:
                     found["optimizer"].append((2, f"{cus_unsent} 个问题要问客户，还没出确认页", ""))
+                    opt_subs.append("confirm")
+        opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
+        primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
         for pile, hits in found.items():
             if not hits:
                 continue
-            piles[pile].append({
+            item = {
                 "id": r["id"], "short": r["short"], "group": r["group"], "owner": r["owner"],
                 "tier": min(h[0] for h in hits), "why": "；".join(h[1] for h in hits),
                 "cmds": [h[2] for h in hits if h[2]],
-            })
+            }
+            if pile == "optimizer" and primary_opt_sub:
+                item["sub"] = primary_opt_sub
+            piles[pile].append(item)
     for items in piles.values():
         items.sort(key=lambda x: (x["tier"], x["group"], x["id"] or "~", x["short"]))
     return piles
+
+
+FOLLOWUPS_FILE = "followups.json"
+
+
+def load_followups(out: Path) -> dict[str, dict[str, str]]:
+    """Specialist's lightweight handoff log (<out>/followups.json): {id_or_short: {at, to, note}}."""
+    raw = load_json(out / FOLLOWUPS_FILE, {})
+    if not isinstance(raw, dict):
+        return {}
+    clean: dict[str, dict[str, str]] = {}
+    for k, v in raw.items():
+        if isinstance(v, dict) and str(k).strip():
+            clean[str(k).strip()] = {
+                "at": str(v.get("at") or ""),
+                "to": str(v.get("to") or ""),
+                "note": str(v.get("note") or ""),
+            }
+    return clean
+
+
+def update_followup(out: Path, key: str, *, to: str = "", note: str = "", at: str = "", clear: bool = False) -> dict[str, dict[str, str]]:
+    data = load_followups(out)
+    k = key.strip()
+    if clear:
+        data.pop(k, None)
+    else:
+        data[k] = {"at": at or datetime.now().strftime("%Y-%m-%d"), "to": to.strip(), "note": note.strip()}
+    write_atomic(out / FOLLOWUPS_FILE, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return data
 
 
 def render(template: str, payload: dict[str, Any]) -> str:
@@ -1004,8 +1049,9 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
     except OSError as exc:
         errors.append(f"发号机无法读取（{cfg.get('claim_root')}）：{exc}")
         claims = {}
+    followups = load_followups(out)
     base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
-            "claims": claims, "index_path": str(out / "hub-index.json")}
+            "claims": claims, "index_path": str(out / "hub-index.json"), "followups": followups}
     scripts = cfg["compile_scripts"]
     piles = triage(rows, scripts)
     # Every configured group gets a board, even before its first library, so its members can open it.
@@ -1041,7 +1087,19 @@ def main() -> int:
     raw.add_argument("--no-raw-check", action="store_true", help="Skip comparing raw folders with 初筛清单.csv")
     raw.add_argument("--deep-raw-check", action="store_true",
                      help="Compare every raw file (slow over SMB); default looks at the first level only")
+    f = sub.add_parser("followup", help="Record or clear a specialist handoff note in <out>/followups.json")
+    f.add_argument("--out", required=True, help="Dashboard folder containing followups.json")
+    f.add_argument("--id", required=True, help="Project ID (e.g. P-005) or short name")
+    f.add_argument("--to", default="", help="Who was notified (optimizer name)")
+    f.add_argument("--note", default="", help="Short handoff note")
+    f.add_argument("--at", default="", help="Date YYYY-MM-DD (default: today)")
+    f.add_argument("--clear", action="store_true", help="Remove the handoff note for this project")
     args = parser.parse_args()
+    if args.cmd == "followup":
+        data = update_followup(Path(args.out), args.id, to=args.to, note=args.note, at=args.at, clear=args.clear)
+        print(json.dumps({"file": str(Path(args.out) / FOLLOWUPS_FILE), "count": len(data), "item": data.get(args.id.strip())},
+                         ensure_ascii=False, indent=2))
+        return 0
     cfg = load_json(Path(args.config))
     if not cfg:
         raise SystemExit(f"读不到配置：{args.config}")

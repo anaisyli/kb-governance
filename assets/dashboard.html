@@ -55,10 +55,22 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .tier h3 .pile-cnt{color:var(--muted);font-weight:500}
 .tier h3 .pile-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px;font-weight:500}
 .tier h3 .pile-copy:hover{border-color:var(--accent);color:var(--accent)}
-.tier ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
+.tier ul{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
 .tier li{padding:8px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
 .tier li:hover{outline:1px solid var(--accent)}
 .tier li b{font-weight:600}.tier li div{color:var(--muted);font-size:12px}
+.tier li.notified{opacity:.72}
+.sub-hd{font-size:11px;font-weight:600;color:var(--muted);margin:8px 0 4px;padding-bottom:2px;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between}
+.sub-hd:first-child{margin-top:0}
+.opt-fold{margin-top:8px;font-size:12px;color:var(--muted)}
+.opt-fold summary{cursor:pointer;padding:4px 0;user-select:none}
+.opt-fold ul{max-height:180px;margin-top:4px}
+.fu-row{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.fu-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:500}
+.fu-tag.stale{background:var(--orange-soft);color:var(--orange)}
+.fu-btn{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:5px;padding:1px 6px;cursor:pointer;font-size:11px}
+.fu-btn:hover{border-color:var(--accent);color:var(--accent)}
+#exportFu{margin-left:auto;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:2px 10px;cursor:pointer;font-size:12px;font-weight:500;display:none}
 .t1 li{background:var(--red-soft)}.t2 li{background:var(--yellow-soft)}.t3 li{background:var(--grey-soft)}
 .empty{color:var(--muted);font-size:12px;padding:6px 0}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
@@ -112,7 +124,7 @@ td.name{white-space:normal;min-width:140px}
     <div class="panel"><h2>各组概况 <small>按主状态</small></h2><div id="groups"></div></div>
   </section>
   <section id="todoWrap" class="panel" style="margin-bottom:16px">
-    <h2>分堆 <small>一个项目可以同时在几堆里；点项目看详情</small></h2>
+    <h2>分堆 <small>一个项目可以同时在几堆里；点项目看详情</small><button id="exportFu" title="把在网页里新点的「已通知」保存回 _治理总览/followups.json">导出 followups.json</button></h2>
     <div class="tiers" id="tiers" style="margin:0"></div>
   </section>
   <section>
@@ -195,33 +207,110 @@ $('groups').innerHTML = groupNames.map(g => {
 
 const PILES = [
   ['t3','auto','系统自动修','脚本能修；点右上角复制整堆指令交给 AI，先预演'],
-  ['t2','optimizer','优化师跟进','负责的优化师要动手'],
+  ['t2','optimizer','优化师跟进','按动作分组；已发给优化师的可点「标记已通知」'],
   ['t1','specialist','专员处理','知识库专员要动手，紧急的排前面'],
   ['t4','client','等待客户反馈','我们这边先不用动；要催客户可复制整堆跟催指令'],
 ];
+const OPT_SUBS = [
+  ['stuck','卡住 / 资料更新'],
+  ['confirm','待出 / 待发确认页'],
+  ['unbuilt','待建库'],
+];
 const LV = {1:'急',2:'中',3:'缓'};
+const FU_STORAGE = 'kb_hub_followups_v1';
+let localFu = {};
+try { localFu = JSON.parse(localStorage.getItem(FU_STORAGE) || '{}') || {}; } catch (_e) { localFu = {}; }
+function mergedFollowups() {
+  const out = {...(DATA.followups || {})};
+  for (const [k, v] of Object.entries(localFu)) {
+    if (v === null) delete out[k];
+    else out[k] = v;
+  }
+  return out;
+}
+function fuKey(x) { return x.id || x.short; }
+function fuAgeDays(at) {
+  if (!at) return 0;
+  const d = new Date(at + 'T00:00:00');
+  return isNaN(d) ? 0 : Math.floor((Date.now() - d.getTime()) / 86400000);
+}
 function pilePrompt(k, list) {
   const idx = DATA.index_path || 'hub-index.json';
   const scope = isAll ? '全部组' : `「${DATA.scope}」`;
   const names = list.slice(0, 12).map(x => (x.id ? x.id + ' ' : '') + x.short).join('、') + (list.length > 12 ? ` 等 ${list.length} 项` : '');
   const tasks = {
     auto: '把这一堆里所有项目的断链（原件/Wiki 断链分别说明）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
-    optimizer: '按问题类型分组汇总并准备下一步：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 未出确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
+    optimizer: '按问题类型分组汇总并准备下一步（已标记通知的先跳过或仅提醒）：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 完整版未出/未发确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
     specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户已答待核对的查看 01_待客户补充事项.md 说明答复与遗漏并起草追问；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
     client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出「已发待答」条目，按项目分别整理成简短礼貌的微信跟催消息给我。',
   };
   return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
 }
-if (DATA.piles) {
-  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => { const list = DATA.piles[k] || []; const copyBtn = list.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, list))}">复制整堆指令</button>` : ''; return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${list.length}</span>${copyBtn}</h3><div class="hint">${hint}</div><ul>${
-    list.length ? list.map(x => `<li data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${
-      (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`).join('') : '<div class="empty">暂无</div>'
-  }</ul></div>`; }).join('');
-  $('tiers').onclick = e => {
-    const b = e.target.closest('button[data-copy]'); if (b) { e.stopPropagation(); copy(b.dataset.copy, b); return; }
-    const li = e.target.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key));
-  };
-} else { $('todoWrap').style.display = 'none'; }
+function renderPileCard(x, k, fuMap) {
+  const key = fuKey(x);
+  const fu = k === 'optimizer' ? fuMap[key] : null;
+  const age = fu ? fuAgeDays(fu.at) : 0;
+  const stale = fu && age >= 3;
+  const fuTip = fu ? `${fu.to ? '通知对象：' + fu.to + '；' : ''}${fu.note || ''}` : '';
+  const fuBadge = fu
+    ? `<span class="fu-tag ${stale ? 'stale' : ''}" title="${esc(fuTip)}">${stale ? `已通知 ${age} 天未动，可再提醒` : `已通知 ${esc((fu.at || '').slice(5) || '今日')}`}</span>`
+    : '';
+  const fuBtn = (k === 'optimizer' && isAll)
+    ? `<button class="fu-btn" data-fu="${esc(key)}" data-owner="${esc(x.owner || '')}">${fu ? '取消通知' : '标记已通知'}</button>`
+    : '';
+  const fuRow = (fuBadge || fuBtn) ? `<div class="fu-row">${fuBadge}${fuBtn}</div>` : '';
+  return `<li class="${fu ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
+    (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
+}
+function drawPiles() {
+  if (!DATA.piles) { $('todoWrap').style.display = 'none'; return; }
+  const fuMap = mergedFollowups();
+  if ($('exportFu')) $('exportFu').style.display = (isAll && Object.keys(localFu).length) ? 'inline-block' : 'none';
+  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => {
+    const rawList = DATA.piles[k] || [];
+    if (k === 'optimizer') {
+      const mainList = rawList.filter(x => x.sub !== 'express_note');
+      const expressList = rawList.filter(x => x.sub === 'express_note');
+      const copyBtn = mainList.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, mainList))}">复制整堆指令</button>` : '';
+      const cntHtml = `<span class="pile-cnt">${mainList.length}${expressList.length ? ` <small>+${expressList.length} 备忘</small>` : ''}</span>`;
+      const bodyParts = OPT_SUBS.map(([sk, stitle]) => {
+        const subItems = mainList.filter(x => (x.sub || 'unbuilt') === sk)
+          .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
+        if (!subItems.length) return '';
+        return `<div class="sub-hd"><span>${stitle}</span><span>${subItems.length}</span></div>`
+          + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
+      }).filter(Boolean).join('');
+      const foldHtml = expressList.length
+        ? `<details class="opt-fold"><summary>极速版备忘（${expressList.length} 项，要发客户时再出确认页）</summary><ul>${expressList.map(x => renderPileCard(x, k, fuMap)).join('')}</ul></details>`
+        : '';
+      return `<div class="tier ${c}"><h3><span>${t}</span>${cntHtml}${copyBtn}</h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无待办</div>'}</ul>${foldHtml}</div>`;
+    }
+    const copyBtn = rawList.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, rawList))}">复制整堆指令</button>` : '';
+    return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${rawList.length}</span>${copyBtn}</h3><div class="hint">${hint}</div><ul>${
+      rawList.length ? rawList.map(x => renderPileCard(x, k, fuMap)).join('') : '<div class="empty">暂无</div>'
+    }</ul></div>`;
+  }).join('');
+}
+drawPiles();
+$('tiers').onclick = e => {
+  const b = e.target.closest('button[data-copy]'); if (b) { e.stopPropagation(); copy(b.dataset.copy, b); return; }
+  const fb = e.target.closest('button[data-fu]');
+  if (fb) {
+    e.stopPropagation();
+    const key = fb.dataset.fu, fuMap = mergedFollowups();
+    if (fuMap[key]) { localFu[key] = null; }
+    else { localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note: '在看板标记已通知'}; }
+    try { localStorage.setItem(FU_STORAGE, JSON.stringify(localFu)); } catch (_e) {}
+    drawPiles();
+    return;
+  }
+  const li = e.target.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key));
+};
+if ($('exportFu')) $('exportFu').onclick = () => {
+  const blob = new Blob([JSON.stringify(mergedFollowups(), null, 2) + '\n'], {type: 'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'followups.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 
 const fill = (id, vals) => $(id).insertAdjacentHTML('beforeend', vals.map(v => `<option>${esc(v)}</option>`).join(''));
 fill('fGroup', groupNames); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
