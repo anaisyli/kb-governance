@@ -929,7 +929,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             if r["broken"] is None:
                 found["auto"].append((2, "断链还没体检", f'{relink} --vault "{vault}" --check'))
             elif r["broken"]:
-                found["auto"].append((1, f"断链 {r['broken']}，先预演再修", f'{relink} --vault "{vault}" --dry-run'))
+                pkg_args = " ".join(f'--package "{p}"' for p in (r.get("records") or []) if p)
+                cmd = f'{relink} --vault "{vault}" {pkg_args} --dry-run' if pkg_args else f'{relink} --vault "{vault}" --check'
+                found["auto"].append((1, f"断链 {r['broken']}，先预演再修", cmd))
             for issue in r["issues"]:
                 if issue.startswith("官网超"):
                     found["auto"].append((3, issue, ""))

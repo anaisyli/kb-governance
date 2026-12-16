@@ -340,6 +340,14 @@ class HubTests(unittest.TestCase):
         self.assertTrue(cmds and cmds[0].startswith('python "C:'))
         self.assertNotIn("cd /d", cmds[0])
         self.assertNotIn("&&", cmds[0])
+        broken_with_rec = {**row, "broken": 2, "records": [r"\\s\SEO-Runs\甲\02_初筛记录"]}
+        cmd_pkg = kb_hub.triage([broken_with_rec], r"C:\skills\compile-enterprise-knowledge\scripts")["auto"][0]["cmds"][0]
+        self.assertIn('--package "\\\\s\\SEO-Runs\\甲\\02_初筛记录"', cmd_pkg)
+        self.assertIn("--dry-run", cmd_pkg)
+        broken_no_rec = {**row, "broken": 2, "records": []}
+        cmd_chk = kb_hub.triage([broken_no_rec], r"C:\skills\compile-enterprise-knowledge\scripts")["auto"][0]["cmds"][0]
+        self.assertIn("--check", cmd_chk)
+        self.assertNotIn("--dry-run", cmd_chk)
 
 
 if __name__ == "__main__":
