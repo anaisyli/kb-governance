@@ -36,8 +36,11 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .grow{display:grid;grid-template-columns:110px 1fr 40px;align-items:center;gap:8px;margin:6px 0;font-size:13px}
-.grow .bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--grey-soft)}
+.grow .bar{display:flex;height:12px;border-radius:4px;overflow:hidden;background:transparent}
 .grow .bar span{height:100%}
+.grow .bar span:first-child{border-radius:4px 0 0 4px}
+.grow .bar span:last-child{border-radius:0 4px 4px 0}
+.grow .bar span:only-child{border-radius:4px}
 .grow .c{color:var(--muted);text-align:right}
 .tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 @media (max-width:1100px){.tiers{grid-template-columns:1fr 1fr}}
@@ -173,12 +176,20 @@ $('kpis').innerHTML = kpis.map((k,i) => `<div class="kpi ${k.cls||''}" data-i="$
 $('kpis').onclick = e => { const el = e.target.closest('.kpi'); if (!el) return; quick = kpis[+el.dataset.i].f; draw(); };
 
 const total = rows.length || 1;
-$('stack').innerHTML = STATUS.map(s => `<span title="${s} ${cnt(r=>r.status===s)}" style="width:${cnt(r=>r.status===s)/total*100}%;background:${STATUS_COLOR[s]}"></span>`).join('');
-$('legend').innerHTML = STATUS.map(s => `<span><i style="background:${STATUS_COLOR[s]}"></i>${s} ${cnt(r=>r.status===s)}</span>`).join('');
+const activeStatus = STATUS.filter(s => cnt(r => r.status === s) > 0);
+$('stack').innerHTML = activeStatus.map(s => `<span title="${s} ${cnt(r=>r.status===s)}" style="width:${cnt(r=>r.status===s)/total*100}%;background:${STATUS_COLOR[s]}"></span>`).join('');
+$('legend').innerHTML = activeStatus.length
+  ? activeStatus.map(s => `<span><i style="background:${STATUS_COLOR[s]}"></i>${s} ${cnt(r=>r.status===s)}</span>`).join('')
+  : '<span class="empty">暂无项目</span>';
 const groupNames = [...new Set(rows.map(r => r.group))].sort();
+const maxGroup = Math.max(1, ...groupNames.map(g => rows.filter(r => r.group === g).length));
 $('groups').innerHTML = groupNames.map(g => {
-  const gr = rows.filter(r => r.group === g), n = gr.length || 1;
-  return `<div class="grow"><span>${esc(g)}</span><div class="bar">${STATUS.map(s => `<span style="width:${gr.filter(r=>r.status===s).length/n*100}%;background:${STATUS_COLOR[s]}"></span>`).join('')}</div><span class="c">${gr.length}</span></div>`;
+  const gr = rows.filter(r => r.group === g);
+  const segs = activeStatus.filter(s => gr.some(r => r.status === s)).map(s => {
+    const c = gr.filter(r => r.status === s).length;
+    return `<span title="${esc(g)} · ${s} ${c}" style="width:${c/maxGroup*100}%;background:${STATUS_COLOR[s]}"></span>`;
+  }).join('');
+  return `<div class="grow"><span>${esc(g)}</span><div class="bar">${segs}</div><span class="c">${gr.length}</span></div>`;
 }).join('');
 
 const PILES = [
