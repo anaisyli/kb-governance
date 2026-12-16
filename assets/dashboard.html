@@ -248,7 +248,7 @@ function pilePrompt(k, list) {
 }
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
-  const showFu = k === 'optimizer' || (k === 'specialist' && x.handoff_cus) || (k === 'client' && x.sub === 'handoff');
+  const showFu = k === 'optimizer' || (k === 'specialist' && x.handoff_cus) || k === 'client';
   const fu = showFu ? fuMap[key] : null;
   const age = fu ? fuAgeDays(fu.at) : 0;
   const stale = fu && age >= 3;
