@@ -150,7 +150,17 @@ class HubTests(unittest.TestCase):
         piles = kb_hub.triage([row], r"C:\s")
         # After a reply, cus_verify + cus_awaiting merge into ONE specialist item instead of splitting.
         self.assertTrue(any("客户回传后还剩 2 个问题未结清" in x["why"] for x in piles["specialist"]))
+        self.assertEqual(piles["specialist"][0]["handoff_kind"], "followup")
         self.assertEqual(piles["client"], [])
+        # Once the follow-up page is handed off via followups.json, it moves from specialist to client wait.
+        handed_fu = kb_hub.triage(
+            [{**row, "owner": "负责人甲", "cus_unsent": 0, "cus": 2}],
+            r"C:\s",
+            followups={"P-006": {"at": "2026-12-16", "to": "负责人甲", "note": ""}},
+        )
+        self.assertEqual(handed_fu["specialist"], [])
+        self.assertEqual(handed_fu["client"][0]["handoff_kind"], "followup")
+        self.assertIn("已交优化师（12-16），2 个追问等客户回复", handed_fu["client"][0]["why"])
         self.assertTrue(any("确认页已出（2 个问题），待发给优化师" in x["why"] for x in piles["optimizer"]))
         self.assertEqual(piles["optimizer"][0]["sub"], "confirm")
         # Once handed off via followups.json, an exported page moves from optimizer to client wait.

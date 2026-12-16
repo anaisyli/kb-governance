@@ -241,14 +241,14 @@ function pilePrompt(k, list) {
   const tasks = {
     auto: '把这一堆里所有项目的断链（原件/Wiki 断链分别说明）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
     optimizer: '按问题类型分组汇总并准备下一步（已标记通知的先跳过或仅提醒）：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 完整版未出/未发确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
-    specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，查看 01_待客户补充事项.md 核对原答复与未答项，判断并汇报是否需要导出新的客户确认页；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
+    specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，查看 01_待客户补充事项.md 核对原答复与未答项，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（保留 CUS 编号与 JSON 回传按钮，不要手搓独立 HTML）；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
     client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出待客户答复的条目，按项目分别整理成简短礼貌的跟催消息给我。',
   };
   return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
 }
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
-  const showFu = k === 'optimizer' || (k === 'client' && x.sub === 'handoff');
+  const showFu = k === 'optimizer' || (k === 'specialist' && x.handoff_cus) || (k === 'client' && x.sub === 'handoff');
   const fu = showFu ? fuMap[key] : null;
   const age = fu ? fuAgeDays(fu.at) : 0;
   const stale = fu && age >= 3;
@@ -270,7 +270,7 @@ function drawPiles() {
   const livePiles = {
     auto: [...(DATA.piles.auto || [])],
     optimizer: [],
-    specialist: [...(DATA.piles.specialist || [])],
+    specialist: [],
     client: [],
   };
   for (const x of (DATA.piles.optimizer || [])) {
@@ -282,12 +282,25 @@ function drawPiles() {
       livePiles.optimizer.push(x);
     }
   }
+  for (const x of (DATA.piles.specialist || [])) {
+    const fu = fuMap[fuKey(x)];
+    if (x.handoff_cus && fu) {
+      const md = (fu.at || '').slice(5) || '今日';
+      livePiles.client.push({...x, tier: 2, sub: 'handoff', handoff_kind: 'followup', why: `已交优化师（${md}），${x.handoff_cus} 个追问等客户回复`});
+    } else {
+      livePiles.specialist.push(x);
+    }
+  }
   for (const x of (DATA.piles.client || [])) {
     const fu = fuMap[fuKey(x)];
     if (x.sub === 'handoff' && !fu) {
-      const m = String(x.why || '').match(/(\d+)\s*个问题/);
+      const m = String(x.why || '').match(/(\d+)\s*个/);
       const n = m ? +m[1] : 0;
-      livePiles.optimizer.push({...x, sub: 'confirm', handoff_cus: n || 1, why: n ? `确认页已出（${n} 个问题），待发给优化师` : '确认页已出，待发给优化师'});
+      if (x.handoff_kind === 'followup') {
+        livePiles.specialist.push({...x, tier: 1, handoff_cus: n || 1, why: `客户回传后还剩 ${n || 1} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页`});
+      } else {
+        livePiles.optimizer.push({...x, sub: 'confirm', handoff_cus: n || 1, why: n ? `确认页已出（${n} 个问题），待发给优化师` : '确认页已出，待发给优化师'});
+      }
     } else {
       livePiles.client.push(x);
     }

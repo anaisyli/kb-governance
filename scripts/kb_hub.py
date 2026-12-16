@@ -865,7 +865,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
         found: dict[str, list[tuple[int, str, str]]] = {p: [] for p in PILES}
         opt_subs: list[str] = []
         client_handoff = False
+        client_handoff_kind = ""
         opt_handoff_cus = 0
+        spec_handoff_cus = 0
         vault = r["vault"]
         if r["status"] == "未建库":
             found["optimizer"].append((2, "只有原始资料，还没建库", ""))
@@ -925,7 +927,14 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             fu = fu_map.get(r["id"] or r["short"])
             if (replied and (cus_verify + cus_awaiting)) or cus_verify:
                 leftover = cus_verify + (cus_awaiting if replied else 0)
-                found["specialist"].append((1, f"客户回传后还剩 {leftover} 个问题未结清，让 Agent 核对并决定是否出新确认页", ""))
+                if fu:
+                    at_md = (fu.get("at") or "")[5:] or "近期"
+                    found["client"].append((2, f"已交优化师（{at_md}），{leftover} 个追问等客户回复", ""))
+                    client_handoff = True
+                    client_handoff_kind = "followup"
+                else:
+                    found["specialist"].append((1, f"客户回传后还剩 {leftover} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
+                    spec_handoff_cus = leftover
                 if replied:
                     cus_awaiting = 0
             if cus_awaiting:
@@ -961,8 +970,13 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 item["sub"] = primary_opt_sub
                 if opt_handoff_cus:
                     item["handoff_cus"] = opt_handoff_cus
+            elif pile == "specialist" and spec_handoff_cus:
+                item["handoff_cus"] = spec_handoff_cus
+                item["handoff_kind"] = "followup"
             elif pile == "client" and client_handoff:
                 item["sub"] = "handoff"
+                if client_handoff_kind:
+                    item["handoff_kind"] = client_handoff_kind
             piles[pile].append(item)
     for items in piles.values():
         items.sort(key=lambda x: (x["tier"], x["group"], x["id"] or "~", x["short"]))
