@@ -158,7 +158,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const STATUS = [...(DATA.rows.some(r=>r.status==='待核实') ? ['待核实'] : []),'未建库','建库中','建库中（需人处理）','进度停滞','已发布（未纳入扫描）','已发布·极速版','已发布·完整版（部分核对）','已发布·完整版'];
 const STATUS_COLOR = {'待核实':'var(--yellow)','未建库':'var(--grey)','建库中':'var(--accent)','进度停滞':'var(--yellow)','建库中（需人处理）':'var(--orange)','已发布（未纳入扫描）':'var(--muted)','已发布·极速版':'var(--yellow)','已发布·完整版（部分核对）':'var(--green-part)','已发布·完整版':'var(--green)'};
 const STATUS_TAG = {'待核实':'s1','未建库':'s0','建库中':'s5','进度停滞':'s1','建库中（需人处理）':'s7','已发布（未纳入扫描）':'s0','已发布·极速版':'s1','已发布·完整版（部分核对）':'s3','已发布·完整版':'s2'};
-const CONFIRM = ['未出页','已出页','有新回传待更新','回传已处理'];
+const CONFIRM = ['未出页','无需出页','已出页','有新回传待更新','回传已处理'];
+const CONFIRM_TAG = {'未出页':'c0','无需出页':'c3','已出页':'c1','有新回传待更新':'c2','回传已处理':'c3'};
 const rows = DATA.rows;
 const isAll = DATA.scope === '全部';
 let sortKey = 'light', sortDir = 1, quick = null;
@@ -183,7 +184,7 @@ const kpis = [
   {l:'已发布·极速版', n:cnt(r=>r.status==='已发布·极速版'), cls:'yellow', f:r=>r.status==='已发布·极速版'},
   {l:'已发布·完整版', n:cnt(r=>r.status.startsWith('已发布·完整版')), cls:'green', f:r=>r.status.startsWith('已发布·完整版')},
   {l:'红灯 需处理', n:cnt(r=>r.light==='red'), cls:'red', f:r=>r.light==='red'},
-  {l:'客户确认页已出', n:cnt(r=>r.confirm!=='未出页'&&r.confirm!=='—'), f:r=>r.confirm!=='未出页'&&r.confirm!=='—'},
+  {l:'客户确认页已出', n:cnt(r=>!['未出页','无需出页','—'].includes(r.confirm)), f:r=>!['未出页','无需出页','—'].includes(r.confirm)},
   {l:'新回传待更新', n:cnt(r=>r.confirm==='有新回传待更新'), cls:'red', f:r=>r.confirm==='有新回传待更新'},
   {l:'没看图核对的页', n:rows.reduce((a,r)=>a+r.unread,0), cls:'yellow', f:r=>r.unread>0},
 ];
@@ -401,7 +402,7 @@ const COLS = [
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
-  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag c${r.confirm==='回传已处理'&&r.cus ? 1 : CONFIRM.indexOf(r.confirm)}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}</span>`],
+  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag ${r.confirm==='回传已处理'&&r.cus ? 'c1' : (CONFIRM_TAG[r.confirm] || 'c0')}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}</span>`],
   ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],

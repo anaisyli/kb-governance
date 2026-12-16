@@ -423,6 +423,8 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         # Older kb-summary.json lacks the CUS stage breakdown: read just the small CUS ledger once.
         _, live_ledgers = kb_status.gather_ledgers_vault(vault)
         cus_info = live_ledgers.get("CUS") or cus_info
+    if track == "未出页" and not cus_info.get("pending", 0):
+        track = "无需出页"
     card = project_card(records)
     placeholder = {"待指定", "内容运营（待指定）", "内容运营", "Codex"}
     owner = next((o for o in (info.get("内容运营负责人"), release.get("owner"), summary.get("owner"), card.get("owner"))
