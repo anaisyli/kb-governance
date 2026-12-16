@@ -915,15 +915,15 @@ def triage(rows: list[dict[str, Any]], scripts: str,
         else:
             change = r.get("raw_change") or {}
             if any(change.get(k) for k in ("added", "changed", "missing")):
-                found["optimizer"].append((2, next(i for i in r["issues"] if i.startswith("原始资料有变化"))
-                                           + "，要增量更新知识库", ""))
-                opt_subs.append("stuck")
+                found["specialist"].append((2, next(i for i in r["issues"] if i.startswith("原始资料有变化"))
+                                            + "，要增量更新知识库", ""))
+                spec_subs.append("raw_update")
             if r.get("update_state") == "failed":  # a running update needs nobody; failed or stalled ones do
-                found["optimizer"].append((1, r["update_note"], ""))
-                opt_subs.append("stuck")
+                found["specialist"].append((1, r["update_note"], ""))
+                spec_subs.append("raw_update")
             elif r.get("update_state") == "stalled":
-                found["optimizer"].append((2, r["update_note"], ""))
-                opt_subs.append("stuck")
+                found["specialist"].append((2, r["update_note"], ""))
+                spec_subs.append("raw_update")
             if r["broken"] is None:
                 found["auto"].append((2, "断链还没体检", f'{relink} --vault "{vault}" --check'))
             elif r["broken"]:
@@ -994,7 +994,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
-        spec_rank = {"review": 0, "unbuilt_overdue": 1, "upgrade": 2}
+        spec_rank = {"review": 0, "raw_update": 1, "unbuilt_overdue": 2, "upgrade": 3}
         primary_spec_sub = min(spec_subs, key=lambda s: spec_rank.get(s, 9)) if spec_subs else ""
         for pile, hits in found.items():
             if not hits:

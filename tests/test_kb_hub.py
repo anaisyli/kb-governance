@@ -72,7 +72,14 @@ class HubTests(unittest.TestCase):
             self.assertEqual(rows[0]["light"], "yellow")  # paused for a person, not failed
             self.assertEqual(rows[1]["status"], "已发布（未纳入扫描）")
             piles = kb_hub.triage(rows, r"C:\s")
-            self.assertTrue(any("更新停下等人处理" in x["why"] for x in piles["optimizer"]))
+            self.assertTrue(any("更新停下等人处理" in x["why"] and x.get("sub") in ("review", "raw_update") for x in piles["specialist"]))
+            raw_row = {**kb_hub.blank_row("甲", "九组", ""), "id": "P-099", "owner": "负责人甲", "status": "已发布·完整版",
+                       "mode": "完整版", "raw_change": {"added": 1, "changed": 0, "missing": 0},
+                       "issues": ["原始资料有变化：新增 1 项（第一层）"]}
+            raw_piles = kb_hub.triage([raw_row], r"C:\s")
+            self.assertEqual(raw_piles["optimizer"], [])
+            self.assertEqual(raw_piles["specialist"][0]["sub"], "raw_update")
+            self.assertIn("要增量更新知识库", raw_piles["specialist"][0]["why"])
 
     def test_card_older_than_last_publish_is_ignored_and_idle_card_stalls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
