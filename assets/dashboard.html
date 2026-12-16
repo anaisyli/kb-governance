@@ -207,9 +207,9 @@ $('groups').innerHTML = groupNames.map(g => {
 
 const PILES = [
   ['t3','auto','系统自动修','脚本能修；点右上角复制整堆指令交给 AI，先预演'],
-  ['t2','optimizer','优化师跟进','按动作分组；已发给优化师的可点「标记已通知」'],
+  ['t2','optimizer','优化师跟进','按动作分组；已出确认页的点「标记已通知」会自动转入右侧等待客户'],
   ['t1','specialist','专员处理','知识库专员要动手，紧急的排前面'],
-  ['t4','client','等待客户反馈','我们这边先不用动；要催客户可复制整堆跟催指令'],
+  ['t4','client','等待客户反馈','含已交优化师的确认页；满 3 天未动会高亮提醒可催一下'],
 ];
 const OPT_SUBS = [
   ['stuck','卡住 / 资料更新'],
@@ -241,33 +241,59 @@ function pilePrompt(k, list) {
   const tasks = {
     auto: '把这一堆里所有项目的断链（原件/Wiki 断链分别说明）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
     optimizer: '按问题类型分组汇总并准备下一步（已标记通知的先跳过或仅提醒）：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 完整版未出/未发确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
-    specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户已答待核对的查看 01_待客户补充事项.md 说明答复与遗漏并起草追问；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
-    client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出「已发待答」条目，按项目分别整理成简短礼貌的微信跟催消息给我。',
+    specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，查看 01_待客户补充事项.md 核对原答复与未答项，判断并汇报是否需要导出新的客户确认页；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
+    client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出待客户答复的条目，按项目分别整理成简短礼貌的跟催消息给我。',
   };
   return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
 }
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
-  const fu = k === 'optimizer' ? fuMap[key] : null;
+  const showFu = k === 'optimizer' || (k === 'client' && x.sub === 'handoff');
+  const fu = showFu ? fuMap[key] : null;
   const age = fu ? fuAgeDays(fu.at) : 0;
   const stale = fu && age >= 3;
   const fuTip = fu ? `${fu.to ? '通知对象：' + fu.to + '；' : ''}${fu.note || ''}` : '';
   const fuBadge = fu
     ? `<span class="fu-tag ${stale ? 'stale' : ''}" title="${esc(fuTip)}">${stale ? `已通知 ${age} 天未动，可再提醒` : `已通知 ${esc((fu.at || '').slice(5) || '今日')}`}</span>`
     : '';
-  const fuBtn = (k === 'optimizer' && isAll)
-    ? `<button class="fu-btn" data-fu="${esc(key)}" data-owner="${esc(x.owner || '')}">${fu ? '取消通知' : '标记已通知'}</button>`
+  const fuBtn = (showFu && isAll)
+    ? `<button class="fu-btn" data-fu="${esc(key)}" data-owner="${esc(x.owner || '')}">${fu ? '撤回通知' : '标记已通知'}</button>`
     : '';
   const fuRow = (fuBadge || fuBtn) ? `<div class="fu-row">${fuBadge}${fuBtn}</div>` : '';
-  return `<li class="${fu ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
+  return `<li class="${(k === 'optimizer' && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
     (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
 }
 function drawPiles() {
   if (!DATA.piles) { $('todoWrap').style.display = 'none'; return; }
   const fuMap = mergedFollowups();
   if ($('exportFu')) $('exportFu').style.display = (isAll && Object.keys(localFu).length) ? 'inline-block' : 'none';
+  const livePiles = {
+    auto: [...(DATA.piles.auto || [])],
+    optimizer: [],
+    specialist: [...(DATA.piles.specialist || [])],
+    client: [],
+  };
+  for (const x of (DATA.piles.optimizer || [])) {
+    const fu = fuMap[fuKey(x)];
+    if (x.handoff_cus && fu) {
+      const md = (fu.at || '').slice(5) || '今日';
+      livePiles.client.push({...x, sub: 'handoff', why: `已交优化师（${md}），${x.handoff_cus} 个问题等客户回复`});
+    } else {
+      livePiles.optimizer.push(x);
+    }
+  }
+  for (const x of (DATA.piles.client || [])) {
+    const fu = fuMap[fuKey(x)];
+    if (x.sub === 'handoff' && !fu) {
+      const m = String(x.why || '').match(/(\d+)\s*个问题/);
+      const n = m ? +m[1] : 0;
+      livePiles.optimizer.push({...x, sub: 'confirm', handoff_cus: n || 1, why: n ? `确认页已出（${n} 个问题），待发给优化师` : '确认页已出，待发给优化师'});
+    } else {
+      livePiles.client.push(x);
+    }
+  }
   $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => {
-    const rawList = DATA.piles[k] || [];
+    const rawList = livePiles[k] || [];
     if (k === 'optimizer') {
       const mainList = rawList.filter(x => x.sub !== 'express_note');
       const expressList = rawList.filter(x => x.sub === 'express_note');
@@ -281,7 +307,7 @@ function drawPiles() {
           + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
       }).filter(Boolean).join('');
       const foldHtml = expressList.length
-        ? `<details class="opt-fold"><summary>极速版备忘（${expressList.length} 项，要发客户时再出确认页）</summary><ul>${expressList.map(x => renderPileCard(x, k, fuMap)).join('')}</ul></details>`
+        ? `<details class="opt-fold"><summary>极速版备忘（${expressList.length} 项，极速版暂未出页）</summary><ul>${expressList.map(x => renderPileCard(x, k, fuMap)).join('')}</ul></details>`
         : '';
       return `<div class="tier ${c}"><h3><span>${t}</span>${cntHtml}${copyBtn}</h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无待办</div>'}</ul>${foldHtml}</div>`;
     }
@@ -323,8 +349,8 @@ const COLS = [
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
-  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag c${r.confirm==='回传已处理'&&r.cus ? 1 : CONFIRM.indexOf(r.confirm)}">${esc(r.confirm)}${r.confirm==='回传已处理'&&r.cus ? `，还剩 ${r.cus} 个` : ''}</span>`],
-  ['pending','待办 CUS/MAT/ANM',r => r.status==='未建库' ? '<span class="zero">—</span>' : `${r.cus}/${r.mat}/${r.anm}`,'num'],
+  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag c${r.confirm==='回传已处理'&&r.cus ? 1 : CONFIRM.indexOf(r.confirm)}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}</span>`],
+  ['pending','待办 问客户/缺资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS ${r.cus} / MAT ${r.mat} / ANM ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
   ['articles','文章数',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.articles ? r.articles : '<span class="zero">0</span>','num'],
@@ -355,9 +381,15 @@ function copy(text, btn) {
   function fallback() { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); }
 }
 function pathRow(label, p) { return p ? `<div class="kv" style="margin:0 0 4px"><div>${label}</div><div></div></div><div class="path"><code>${esc(p)}</code><button data-copy="${esc(p)}">复制</button></div>` : ''; }
+function humanIssue(s) {
+  if (!s.startsWith('待处理 ')) return s;
+  const map = {CUS: '待问客户', MAT: '缺资料', ANM: '异常项'};
+  const parts = s.slice(4).split('/').map(p => p.trim().replace(/^(CUS|MAT|ANM)\s+(\d+)/, (_, k, n) => `${map[k]} ${n}`));
+  return '待处理：' + parts.join(' · ');
+}
 function open(r) {
   if (!r) return;
-  const issues = r.issues.length ? r.issues.map(i => `<div class="issue">${esc(i)}</div>`).join('') : (r.status==='未建库' ? '<div class="issue">只有原始资料，还没有建库</div>' : '<div class="issue ok">没有发现问题</div>');
+  const issues = r.issues.length ? r.issues.map(i => `<div class="issue" title="${esc(i)}">${esc(humanIssue(i))}</div>`).join('') : (r.status==='未建库' ? '<div class="issue">只有原始资料，还没有建库</div>' : '<div class="issue ok">没有发现问题</div>');
   $('detail').innerHTML = `
     <h2>${esc(r.id ? r.id + ' ' : '')}${esc(r.short)}</h2>
     <div class="sub">${esc(r.company)}</div>

@@ -554,9 +554,14 @@ def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[di
     return unmatched
 
 
+def clean_short_name(name: str) -> str:
+    cleaned = re.sub(r"(?:企业知识库|知识库)\s*(?:[（(]\d+[）)])?$", "", name).strip(" _-")
+    return cleaned or name
+
+
 def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[str, Any]:
     return {
-        "id": "", "company": name, "short": name, "group": group,
+        "id": "", "company": name, "short": clean_short_name(name), "group": group,
         "owner": "未填写", "status": "未建库", "mode": "", "light": "grey", "issues": [],
         "confirm": "—", "confirm_pages": [], "confirm_replies": [], "cus": 0, "mat": 0, "anm": 0,
         "broken": 0, "unread": 0, "articles": 0, "website": "", "website_oldest": "", "website_pages": 0,
@@ -843,7 +848,8 @@ def claim_summary(cfg: dict[str, Any]) -> dict[str, Any]:
 PILES = ("auto", "optimizer", "specialist", "client")
 
 
-def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str, Any]]]:
+def triage(rows: list[dict[str, Any]], scripts: str,
+           followups: dict[str, dict[str, str]] | None = None) -> dict[str, list[dict[str, Any]]]:
     """Phase 2: sort every open problem into four piles (one project may sit in several).
 
     auto        系统自动修   a script can fix it; the board shows the command to copy (dry run / check first)
@@ -852,11 +858,14 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
     client      等待客户反馈 nothing to do on our side until the client answers
     """
     piles: dict[str, list[dict[str, Any]]] = {p: [] for p in PILES}
+    fu_map = followups or {}
     # One plain command that runs the same in cmd.exe, Windows PowerShell 5.1 and PowerShell 7 (no "cd /d … &&").
     relink = f'python "{Path(scripts) / "kb_relink.py"}"'
     for r in rows:
         found: dict[str, list[tuple[int, str, str]]] = {p: [] for p in PILES}
         opt_subs: list[str] = []
+        client_handoff = False
+        opt_handoff_cus = 0
         vault = r["vault"]
         if r["status"] == "未建库":
             found["optimizer"].append((2, "只有原始资料，还没建库", ""))
@@ -898,7 +907,7 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
                 found["specialist"].append((1, f"有 {len(r['confirm_replies'])} 份客户回传还没更新进库（先 apply_answers --dry-run 预演）", ""))
             if r["mode"] == "极速版" and r["unread"]:
                 tier = 2 if r["articles"] else 3
-                why = f"补全完整版：{r['unread']} 页没看图" + (f"，已写 {r['articles']} 篇文章" if r["articles"] else "")
+                why = f"补全完整版 · {r['unread']} 页未看图" + (f"（已写 {r['articles']} 篇）" if r["articles"] else "")
                 found["specialist"].append((tier, why, ""))
             if r["owner"] == "未填写":
                 found["specialist"].append((3, "负责人没填", ""))
@@ -912,22 +921,31 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
                     cus_awaiting += cus_legacy
                 else:
                     cus_unsent += cus_legacy
-            replied = r["confirm"] == DONE_REPLY  # the client already answered once; what is left are leftovers
-            if cus_verify:
-                found["specialist"].append((1, f"{cus_verify} 个问题客户回了，但要核对；没答全的要再问客户", ""))
+            replied = r["confirm"] == DONE_REPLY  # the client already answered once; merge all leftovers
+            fu = fu_map.get(r["id"] or r["short"])
+            if (replied and (cus_verify + cus_awaiting)) or cus_verify:
+                leftover = cus_verify + (cus_awaiting if replied else 0)
+                found["specialist"].append((1, f"客户回传后还剩 {leftover} 个问题未结清，让 Agent 核对并决定是否出新确认页", ""))
+                if replied:
+                    cus_awaiting = 0
             if cus_awaiting:
-                found["client"].append((2, f"客户回过一次，还剩 {cus_awaiting} 个问题没答（如选了稍后确认）" if replied
-                                        else f"确认页已发，{cus_awaiting} 个问题等客户第一次回复", ""))
+                found["client"].append((2, f"确认页已发，{cus_awaiting} 个问题等客户回复", ""))
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
-                if r["confirm"] != "未出页":  # a page exists: these questions were added or exported but not sent
-                    found["optimizer"].append((2, f"{cus_unsent} 个问题已整理好，还没发给客户", ""))
-                    opt_subs.append("confirm")
+                if r["confirm"] != "未出页":  # a page exists; once handed off to the optimizer, track under client wait
+                    if fu:
+                        at_md = (fu.get("at") or "")[5:] or "近期"
+                        found["client"].append((2, f"已交优化师（{at_md}），{cus_unsent} 个问题等客户回复", ""))
+                        client_handoff = True
+                    else:
+                        found["optimizer"].append((2, f"确认页已出（{cus_unsent} 个问题），待发给优化师", ""))
+                        opt_subs.append("confirm")
+                        opt_handoff_cus = cus_unsent
                 elif r["mode"] == "极速版":
-                    found["optimizer"].append((3, f"{cus_unsent} 个问题待问客户，要发客户时再出确认页", ""))
+                    found["optimizer"].append((3, f"{cus_unsent} 个问题待问客户（极速版暂未出页）", ""))
                     opt_subs.append("express_note")
                 else:
-                    found["optimizer"].append((2, f"{cus_unsent} 个问题要问客户，还没出确认页", ""))
+                    found["optimizer"].append((2, f"{cus_unsent} 个问题待问客户（未出确认页）", ""))
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
@@ -941,6 +959,10 @@ def triage(rows: list[dict[str, Any]], scripts: str) -> dict[str, list[dict[str,
             }
             if pile == "optimizer" and primary_opt_sub:
                 item["sub"] = primary_opt_sub
+                if opt_handoff_cus:
+                    item["handoff_cus"] = opt_handoff_cus
+            elif pile == "client" and client_handoff:
+                item["sub"] = "handoff"
             piles[pile].append(item)
     for items in piles.values():
         items.sort(key=lambda x: (x["tier"], x["group"], x["id"] or "~", x["short"]))
@@ -1053,7 +1075,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
     base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
             "claims": claims, "index_path": str(out / "hub-index.json"), "followups": followups}
     scripts = cfg["compile_scripts"]
-    piles = triage(rows, scripts)
+    piles = triage(rows, scripts, followups)
     # Every configured group gets a board, even before its first library, so its members can open it.
     groups = sorted({r["group"] for r in rows} | set(offline) | {g["name"] for g in cfg.get("groups", [])})
     for g in groups:
@@ -1063,7 +1085,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
         sub_base = {**base, "errors": [offline[g]] if g in offline else [], "dupes": {}, "claims": {}}  # the specialist's scan notes stay on the main board
         path = group_out / f"{g}看板.html"
         try:
-            write_atomic(path, render(template, {**sub_base, "scope": g, "rows": sub, "piles": triage(sub, scripts)}))
+            write_atomic(path, render(template, {**sub_base, "scope": g, "rows": sub, "piles": triage(sub, scripts, followups)}))
         except OSError as exc:
             errors.append(f"{g}分组看板写入失败（{path}）：{exc}")
     write_atomic(out / "总看板.html", render(template, {**base, "scope": "全部", "rows": rows, "piles": piles}))

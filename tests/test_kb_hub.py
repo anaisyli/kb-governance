@@ -148,18 +148,30 @@ class HubTests(unittest.TestCase):
             "cus": 4, "cus_verify": 1, "cus_awaiting": 1, "cus_unsent": 2,
         }
         piles = kb_hub.triage([row], r"C:\s")
-        self.assertTrue(any("1 个问题客户回了，但要核对" in x["why"] for x in piles["specialist"]))
-        self.assertTrue(any("客户回过一次，还剩 1 个问题没答" in x["why"] for x in piles["client"]))
-        self.assertTrue(any("2 个问题已整理好，还没发给客户" in x["why"] for x in piles["optimizer"]))
-        no_page = kb_hub.triage([{**row, "confirm": "未出页"}], r"C:\s")
-        self.assertTrue(any("2 个问题要问客户，还没出确认页" in x["why"] for x in no_page["optimizer"]))
-        never = kb_hub.triage([{**row, "confirm": "已出页", "cus_verify": 0, "cus_unsent": 0, "cus": 1}], r"C:\s")
-        self.assertTrue(any("等客户第一次回复" in x["why"] for x in never["client"]))
+        # After a reply, cus_verify + cus_awaiting merge into ONE specialist item instead of splitting.
+        self.assertTrue(any("客户回传后还剩 2 个问题未结清" in x["why"] for x in piles["specialist"]))
+        self.assertEqual(piles["client"], [])
+        self.assertTrue(any("确认页已出（2 个问题），待发给优化师" in x["why"] for x in piles["optimizer"]))
         self.assertEqual(piles["optimizer"][0]["sub"], "confirm")
+        # Once handed off via followups.json, an exported page moves from optimizer to client wait.
+        handed = kb_hub.triage(
+            [{**row, "confirm": "已出页", "cus_verify": 0, "cus_awaiting": 0, "cus": 2}],
+            r"C:\s",
+            followups={"P-006": {"at": "2026-12-16", "to": "负责人甲", "note": ""}},
+        )
+        self.assertEqual(handed["optimizer"], [])
+        self.assertEqual(handed["client"][0]["sub"], "handoff")
+        self.assertIn("已交优化师（12-16），2 个问题等客户回复", handed["client"][0]["why"])
+        no_page = kb_hub.triage([{**row, "confirm": "未出页"}], r"C:\s")
+        self.assertTrue(any("2 个问题待问客户（未出确认页）" in x["why"] for x in no_page["optimizer"]))
+        never = kb_hub.triage([{**row, "confirm": "已出页", "cus_verify": 0, "cus_unsent": 0, "cus": 1}], r"C:\s")
+        self.assertTrue(any("确认页已发，1 个问题等客户回复" in x["why"] for x in never["client"]))
         express_row = {**kb_hub.blank_row("乙", "三组", ""), "id": "P-014", "status": "已发布·极速版", "mode": "极速版",
                        "confirm": "未出页", "cus": 2, "cus_unsent": 2}
         self.assertEqual(kb_hub.triage([express_row], r"C:\s")["optimizer"][0]["sub"], "express_note")
-        self.assertEqual(kb_hub.triage([kb_hub.blank_row("丙", "四组", "")], r"C:\s")["optimizer"][0]["sub"], "unbuilt")
+        unbuilt = kb_hub.blank_row("丙企业知识库(2)", "四组", "")
+        self.assertEqual(unbuilt["short"], "丙")
+        self.assertEqual(kb_hub.triage([unbuilt], r"C:\s")["optimizer"][0]["sub"], "unbuilt")
 
     def test_followups_persist_and_clear(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
