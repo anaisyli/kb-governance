@@ -268,7 +268,7 @@ function subPrompt(k, sk, list) {
   }
   const map = {
     stuck: '只处理「建库卡住」这几项：停滞或需人处理的先读批量建库报告或进度卡说明卡点，等我确认后再继续。',
-    confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出确认页的核对路径方便我发给优化师。',
+    confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出页但待复核的先按 customer-confirmation-webpage 逐题复核；已复核的核对路径方便我发给优化师。',
     review: '只处理「回传 / 核对处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
     raw_update: '只处理「原始资料更新」这几项：对比各项目原始资料目录与初筛清单的新增/改动文件，先列出增量更新方案（必要时先跑 --deep-raw-check 核对子目录），等我确认后再增量更新知识库并发布。',
     upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
@@ -402,7 +402,7 @@ const COLS = [
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
-  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag ${r.confirm==='回传已处理'&&r.cus ? 'c1' : (CONFIRM_TAG[r.confirm] || 'c0')}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}</span>`],
+  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag ${r.confirm==='回传已处理'&&r.cus ? 'c1' : (CONFIRM_TAG[r.confirm] || 'c0')}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}${r.confirm==='已出页' && r.confirm_review ? ' · '+esc(r.confirm_review) : ''}</span>`],
   ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
@@ -450,7 +450,7 @@ function open(r) {
       <div>组</div><div>${esc(r.group)}</div>
       <div>负责人</div><div>${esc(r.owner)}</div>
       <div>主状态</div><div>${esc(r.status)}</div>
-      <div>客户确认</div><div>${esc(r.confirm)}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
+      <div>客户确认</div><div>${esc(r.confirm)} ${esc(r.confirm_review || "")}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
       <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
       <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>
       <div>邮箱资料</div><div>${r.email_pkg ? '有（销售带回的初筛包）' : '没有发现'}</div>

@@ -123,6 +123,19 @@ def _project_reply_files(records: list[str] | None) -> list[Path]:
     return sorted(found, key=lambda p: p.name)
 
 
+def review_status(vault: Path, pages: list[str]) -> str:
+    if not pages:
+        return ""
+    for page in pages:
+        try:
+            with (vault / FEEDBACK / page).open("rb") as stream:
+                if b'<meta name="customer-review" content="verified">' not in stream.read(2048):
+                    return "待复核"
+        except OSError:
+            return "无法核验"
+    return "已复核"
+
+
 def confirm_track(vault: Path, records: list[str] | None = None) -> tuple[str, list[str], list[str]]:
     """Reply files in 交付客户/ and SEO-Runs/<项目>/ are compared by sha256 with 70_构建状态/applied-feedback.jsonl
     (written by apply_answers.py on a real run and carried into the vault on publish): returns only replies not applied yet."""
@@ -441,6 +454,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "issues": [i for i in issues if i != "无异常"],
         "confirm": track,
         "confirm_pages": pages,
+        "confirm_review": review_status(vault, pages),
         "confirm_replies": replies,
         "cus": cus_info.get("pending", 0),
         "cus_awaiting": cus_info.get("awaiting_reply", 0),
@@ -986,6 +1000,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                         at_md = (fu.get("at") or "")[5:] or "近期"
                         found["client"].append((2, f"已交优化师（{at_md}），{cus_unsent} 个问题等客户回复", ""))
                         client_handoff = True
+                    elif r.get("confirm_review") in {"待复核", "无法核验"}:
+                        found["specialist"].append((1, f"已生成页面，{cus_unsent} 个待发事项需先复核题目及原件", ""))
+                        spec_subs.append("review")
                     else:
                         found["optimizer"].append((2, f"确认页已出（{cus_unsent} 个问题），待发给优化师", ""))
                         opt_subs.append("confirm")
