@@ -48,7 +48,10 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .tier li .cmd button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:11px}
 .lv{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin-right:4px;background:var(--card);color:var(--muted)}
 .t4 li{background:var(--accent-soft)}
-.tier h3{font-size:13px;margin:0 0 8px;display:flex;justify-content:space-between}
+.tier h3{font-size:13px;margin:0 0 8px;display:flex;align-items:center;gap:6px}
+.tier h3 .pile-cnt{color:var(--muted);font-weight:500}
+.tier h3 .pile-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px;font-weight:500}
+.tier h3 .pile-copy:hover{border-color:var(--accent);color:var(--accent)}
 .tier ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
 .tier li{padding:8px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
 .tier li:hover{outline:1px solid var(--accent)}
@@ -179,14 +182,26 @@ $('groups').innerHTML = groupNames.map(g => {
 }).join('');
 
 const PILES = [
-  ['t3','auto','系统自动修','脚本能修；复制命令交给 AI 跑，先预演'],
+  ['t3','auto','系统自动修','脚本能修；点右上角复制整堆指令交给 AI，先预演'],
   ['t2','optimizer','优化师跟进','负责的优化师要动手'],
   ['t1','specialist','专员处理','知识库专员要动手，紧急的排前面'],
-  ['t4','client','等待客户反馈','我们这边先不用动'],
+  ['t4','client','等待客户反馈','我们这边先不用动；要催客户可复制整堆跟催指令'],
 ];
 const LV = {1:'急',2:'中',3:'缓'};
+function pilePrompt(k, list) {
+  const idx = DATA.index_path || 'hub-index.json';
+  const scope = isAll ? '全部组' : `「${DATA.scope}」`;
+  const names = list.slice(0, 12).map(x => (x.id ? x.id + ' ' : '') + x.short).join('、') + (list.length > 12 ? ` 等 ${list.length} 项` : '');
+  const tasks = {
+    auto: '把这一堆里所有项目的断链（原件/Wiki 断链分别说明）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
+    optimizer: '按问题类型分组汇总并准备下一步：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 未出确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
+    specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户已答待核对的查看 01_待客户补充事项.md 说明答复与遗漏并起草追问；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
+    client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出「已发待答」条目，按项目分别整理成简短礼貌的微信跟催消息给我。',
+  };
+  return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
+}
 if (DATA.piles) {
-  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => { const list = DATA.piles[k] || []; return `<div class="tier ${c}"><h3><span>${t}</span><span>${list.length}</span></h3><div class="hint">${hint}</div><ul>${
+  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => { const list = DATA.piles[k] || []; const copyBtn = list.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, list))}">复制整堆指令</button>` : ''; return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${list.length}</span>${copyBtn}</h3><div class="hint">${hint}</div><ul>${
     list.length ? list.map(x => `<li data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${
       (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`).join('') : '<div class="empty">暂无</div>'
   }</ul></div>`; }).join('');

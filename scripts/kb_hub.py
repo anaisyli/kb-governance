@@ -1005,7 +1005,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
         errors.append(f"发号机无法读取（{cfg.get('claim_root')}）：{exc}")
         claims = {}
     base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
-            "claims": claims}
+            "claims": claims, "index_path": str(out / "hub-index.json")}
     scripts = cfg["compile_scripts"]
     piles = triage(rows, scripts)
     # Every configured group gets a board, even before its first library, so its members can open it.

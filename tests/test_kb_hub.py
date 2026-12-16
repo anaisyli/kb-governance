@@ -173,6 +173,9 @@ class HubTests(unittest.TestCase):
             row = json.loads((root / "out" / "hub-index.json").read_text("utf-8"))["rows"][0]
             self.assertEqual((row["group"], row["folder_group"], row["owner"]), ("一组(测试)", "公共目录", "负责人甲"))
             self.assertIn("P-002", (root / "out" / "一组(测试)看板.html").read_text("utf-8"))
+            main_html = (root / "out" / "总看板.html").read_text("utf-8")
+            self.assertIn("复制整堆指令", main_html)
+            self.assertIn("index_path", main_html)
 
     def test_names_differ_but_project_card_links_raw_folder_and_batch_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
