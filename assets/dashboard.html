@@ -402,7 +402,7 @@ const COLS = [
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
   ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag c${r.confirm==='回传已处理'&&r.cus ? 1 : CONFIRM.indexOf(r.confirm)}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}</span>`],
-  ['pending','待办 问客户/缺资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS ${r.cus} / MAT ${r.mat} / ANM ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
+  ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
   ['articles','文章数',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.articles ? r.articles : '<span class="zero">0</span>','num'],
@@ -435,7 +435,7 @@ function copy(text, btn) {
 function pathRow(label, p) { return p ? `<div class="kv" style="margin:0 0 4px"><div>${label}</div><div></div></div><div class="path"><code>${esc(p)}</code><button data-copy="${esc(p)}">复制</button></div>` : ''; }
 function humanIssue(s) {
   if (!s.startsWith('待处理 ')) return s;
-  const map = {CUS: '待问客户', MAT: '缺资料', ANM: '异常项'};
+  const map = {CUS: '待问客户', MAT: '源资料处理', ANM: '事实异常'};
   const parts = s.slice(4).split('/').map(p => p.trim().replace(/^(CUS|MAT|ANM)\s+(\d+)/, (_, k, n) => `${map[k]} ${n}`));
   return '待处理：' + parts.join(' · ');
 }
