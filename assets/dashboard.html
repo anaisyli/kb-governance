@@ -215,7 +215,7 @@ const PILES = [
 ];
 const OPT_SUBS = [
   ['stuck','建库卡住','复制排查指令'],
-  ['confirm','待出 / 待发确认页','复制确认页指令'],
+  ['confirm','待出 / 待发确认页','复制发优化师话术'],
   ['unbuilt','待建库（7 天内）','复制建库指令'],
 ];
 const SPEC_SUBS = [
@@ -238,6 +238,46 @@ function mergedFollowups() {
   return out;
 }
 function fuKey(x) { return x.id || x.short; }
+function findRow(x) {
+  return rows.find(r => (x.id && r.id === x.id) || (r.group === x.group && r.short === x.short)) || null;
+}
+function isConfirmReady(x) {
+  const r = findRow(x);
+  return Boolean(r && r.confirm === '已出页' && r.confirm_review === '已复核' && (r.confirm_pages || []).length);
+}
+function confirmPagePaths(r) {
+  if (!r || !(r.confirm_pages || []).length) return [];
+  const base = (r.vault || '').replace(/[\\/]+$/, '');
+  const sep = base.includes('/') && !base.includes('\\') ? '/' : '\\';
+  return r.confirm_pages.map(p => base ? `${base}${sep}05_数据与审核${sep}10_确认网页与反馈${sep}交付客户${sep}${p}` : p);
+}
+function confirmDingTalkForOwner(owner, group, items, withHeader) {
+  const name = owner && owner !== '未填写' ? owner : '同学';
+  const head = withHeader ? `【${group ? group + ' · ' : ''}${name}】\n` : '';
+  if (items.length === 1) {
+    const {x, r, paths} = items[0];
+    const tag = x.id ? `${x.short}（${x.id}）` : x.short;
+    return `${head}${name}你好，麻烦把下面这份客户确认页发给${x.short}客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${tag}\n${paths.join('\n')}`;
+  }
+  const lines = items.map(({x, paths}, i) => `${i + 1}. ${x.id ? `${x.short}（${x.id}）` : x.short}\n${paths.join('\n')}`).join('\n\n');
+  return `${head}${name}你好，麻烦把下面 ${items.length} 份客户确认页发给对应客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${lines}`;
+}
+function confirmDingTalkText(list) {
+  const byOwner = new Map();
+  for (const x of list) {
+    const r = findRow(x);
+    const paths = confirmPagePaths(r);
+    if (!paths.length) continue;
+    const owner = (r && r.owner) || x.owner || '未填写';
+    const group = (r && r.group) || x.group || '';
+    const key = `${group}|${owner}`;
+    if (!byOwner.has(key)) byOwner.set(key, {owner, group, items: []});
+    byOwner.get(key).items.push({x, r, paths});
+  }
+  const blocks = [...byOwner.values()];
+  const multi = blocks.length > 1;
+  return blocks.map(b => confirmDingTalkForOwner(b.owner, b.group, b.items, multi)).join('\n\n---\n\n');
+}
 function confirmationStatus(row) {
   if (row.confirm !== '已出页') return row.confirm;
   const followups = mergedFollowups();
@@ -314,7 +354,10 @@ function renderPileCard(x, k, fuMap) {
   const fuBtn = (showFu && isAll)
     ? `<button class="fu-btn" data-fu="${esc(key)}" data-owner="${esc(x.owner || '')}">${fu ? '撤回通知' : '标记已通知'}</button>`
     : '';
-  const fuRow = (fuBadge || fuBtn) ? `<div class="fu-row">${fuBadge}${fuBtn}</div>` : '';
+  const dingBtn = (k === 'optimizer' && x.sub === 'confirm' && isConfirmReady(x))
+    ? `<button class="fu-btn" data-copy="${esc(confirmDingTalkText([x]))}">复制发给${esc(x.owner && x.owner !== '未填写' ? x.owner : '优化师')}</button>`
+    : '';
+  const fuRow = (fuBadge || fuBtn || dingBtn) ? `<div class="fu-row">${fuBadge}${dingBtn}${fuBtn}</div>` : '';
   return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
     (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
 }
@@ -387,9 +430,37 @@ function drawPiles() {
     const subItems = optMain.filter(x => (x.sub || 'unbuilt') === sk)
       .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
     if (!subItems.length) continue;
+    let btnsHtml = `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, subItems))}">${sbtn}</button>`;
+    let ownerBar = '';
+    if (sk === 'confirm') {
+      const ready = subItems.filter(isConfirmReady);
+      const pending = subItems.filter(x => !isConfirmReady(x));
+      const parts = [];
+      if (ready.length) {
+        parts.push(`<button class="sub-copy" data-copy="${esc(confirmDingTalkText(ready))}">复制全部话术 (${ready.length})</button>`);
+        const byOwner = new Map();
+        for (const x of ready) {
+          const r = findRow(x);
+          const owner = (r && r.owner) || x.owner || '未填写';
+          const group = (r && r.group) || x.group || '';
+          const ok = `${group}|${owner}`;
+          if (!byOwner.has(ok)) byOwner.set(ok, {owner, group, list: []});
+          byOwner.get(ok).list.push(x);
+        }
+        ownerBar = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">'
+          + [...byOwner.values()].map(o => {
+              const name = o.owner && o.owner !== '未填写' ? o.owner : '优化师';
+              return `<button class="fu-btn" data-copy="${esc(confirmDingTalkText(o.list))}">发给${esc(name)} (${o.list.length})</button>`;
+            }).join('')
+          + '</div>';
+      }
+      if (pending.length) {
+        parts.push(`<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, pending))}">复制出页/复核指令 (${pending.length})</button>`);
+      }
+      btnsHtml = `<span style="display:flex;gap:4px;flex-wrap:wrap">${parts.join('')}</span>`;
+    }
     peopleGroups.push(
-      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
-      + `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, subItems))}">${sbtn}</button></div>`
+      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${btnsHtml}</div>${ownerBar}`
       + subItems.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
     );
   }
