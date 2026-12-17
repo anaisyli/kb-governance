@@ -254,13 +254,14 @@ function confirmPagePaths(r) {
 function confirmDingTalkForOwner(owner, group, items, withHeader) {
   const name = owner && owner !== '未填写' ? owner : '同学';
   const head = withHeader ? `【${group ? group + ' · ' : ''}${name}】\n` : '';
+  const tip = '\n\n（打开方式：复制路径粘贴到电脑「此电脑」顶部地址栏回车即可；或在共享盘 onlytest1 的「知识库」对应目录里找到该 .html 网页发给客户）';
   if (items.length === 1) {
     const {x, r, paths} = items[0];
     const tag = x.id ? `${x.short}（${x.id}）` : x.short;
-    return `${head}${name}你好，麻烦把下面这份客户确认页发给${x.short}客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${tag}\n${paths.join('\n')}`;
+    return `${head}${name}你好，麻烦把下面这份客户确认页发给${x.short}客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${tag}\n${paths.join('\n')}${tip}`;
   }
   const lines = items.map(({x, paths}, i) => `${i + 1}. ${x.id ? `${x.short}（${x.id}）` : x.short}\n${paths.join('\n')}`).join('\n\n');
-  return `${head}${name}你好，麻烦把下面 ${items.length} 份客户确认页发给对应客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${lines}`;
+  return `${head}${name}你好，麻烦把下面 ${items.length} 份客户确认页发给对应客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${lines}${tip}`;
 }
 function confirmDingTalkText(list) {
   const byOwner = new Map();
