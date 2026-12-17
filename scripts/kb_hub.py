@@ -26,6 +26,7 @@ TEMPLATE = HERE.parent / "assets" / "dashboard.html"
 STATE = Path("05_数据与审核/70_构建状态")
 RUN_LOG = Path("05_数据与审核/50_运行记录")
 FEEDBACK = Path("05_数据与审核/10_确认网页与反馈/交付客户")
+INTERNAL_FEEDBACK = Path("05_数据与审核/10_确认网页与反馈/内部决策")
 VAULT_NAME = re.compile(r"^([A-Z]-\d{3,4})[_\-\s]+(.+?)(?:知识库)?$")
 RAW_NOISE = re.compile(r"^\s*\d+\s*[.．、_\-]\s*|客户提供知识库资料|客户提供知识库|企业知识库|知识库|资料|\(\d+\)|（\d+）|\bSEO\b|\s+")
 
@@ -440,6 +441,8 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         if light.startswith("🟢"):
             light = "🟡 待关注"
     track, pages, replies = confirm_track(vault, records)
+    internal_dir = vault / INTERNAL_FEEDBACK
+    internal_pages = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
     cus_info = ledgers.get("CUS") or {}
     if fresh and cus_info.get("pending", 0) and "awaiting_reply" not in cus_info:
         # Older kb-summary.json lacks the CUS stage breakdown: read just the small CUS ledger once.
@@ -463,6 +466,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "issues": ["仅初始化项目骨架，尚未正式建库发布"] if is_skeleton else [i for i in issues if i != "无异常"],
         "confirm": "—" if is_skeleton else track,
         "confirm_pages": [] if is_skeleton else pages,
+        "internal_pages": [] if is_skeleton else internal_pages,
         "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
         "confirm_replies": [] if is_skeleton else replies,
         "cus": cus_info.get("pending", 0),
@@ -1189,6 +1193,86 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
             "out": str(out), "group_out": str(group_out)}
 
 
+def intake_feedback(index_path: Path, sources: list[Path], apply: bool = False) -> dict[str, Any]:
+    """Classify and route mixed multi-project feedback JSON files by internal schema + projectId (dry-run by default)."""
+    import hashlib
+    import shutil
+    idx = load_json(index_path, {}) or {}
+    rows = idx.get("rows") or []
+    by_pid = {str(r.get("id") or "").upper(): r for r in rows if r.get("id")}
+    known_shorts = {str(r.get("short") or "") for r in rows if r.get("short")}
+
+    files: list[Path] = []
+    for src in sources:
+        if src.is_dir():
+            files.extend(sorted(p for p in src.rglob("*.json") if p.is_file()))
+        elif src.is_file():
+            files.append(src)
+
+    plan: list[dict[str, Any]] = []
+    for fpath in files:
+        data = load_json(fpath)
+        if not isinstance(data, dict):
+            plan.append({"file": str(fpath), "kind": "unknown", "status": "skip", "reason": "不是有效 JSON 对象"})
+            continue
+        schema = str(data.get("schema") or "")
+        pid = str(data.get("projectId") or data.get("project_id") or "").strip().upper()
+        if schema.startswith("customer-review-feedback") or (pid and "answers" in data):
+            row = by_pid.get(pid)
+            if not row or not row.get("vault"):
+                plan.append({"file": str(fpath), "kind": "customer_feedback", "project_id": pid, "status": "unmatched",
+                             "reason": f"hub-index.json 中找不到 {pid or '(无项目号)'} 对应的已发布知识库"})
+                continue
+            dest = Path(row["vault"]) / FEEDBACK / fpath.name
+            plan.append({"file": str(fpath), "kind": "customer_feedback", "project_id": pid, "dest": str(dest), "status": "ready"})
+        elif schema.startswith("internal-review-feedback") or (pid and any(k in data for k in ("decisions", "approve_docs", "keep_blocks"))):
+            row = by_pid.get(pid)
+            if not row or not row.get("vault"):
+                plan.append({"file": str(fpath), "kind": "internal_decisions", "project_id": pid, "status": "unmatched",
+                             "reason": f"hub-index.json 中找不到 {pid or '(无项目号)'} 对应的已发布知识库"})
+                continue
+            dest = Path(row["vault"]) / INTERNAL_FEEDBACK / fpath.name
+            plan.append({"file": str(fpath), "kind": "internal_decisions", "project_id": pid, "dest": str(dest), "status": "ready"})
+        elif data.get("batch_id") and isinstance(data.get("projects"), (list, dict)):
+            plan.append({"file": str(fpath), "kind": "batch_approval", "batch_id": str(data["batch_id"]), "status": "report_only",
+                         "reason": "批量建库勾选审批文件，供 batch_kb.py build --approval 使用"})
+        elif data and all((re.match(r"^P-\d+$", k, re.I) or k in known_shorts) and isinstance(v, dict) and ("at" in v or "note" in v)
+                          for k, v in data.items()):
+            dest = index_path.parent / FOLLOWUPS_FILE
+            plan.append({"file": str(fpath), "kind": "followups", "dest": str(dest), "entries": len(data), "status": "ready"})
+        else:
+            plan.append({"file": str(fpath), "kind": "unknown", "status": "skip", "reason": "无法识别 schema 或项目号"})
+
+    applied = 0
+    if apply:
+        for item in plan:
+            if item.get("status") != "ready":
+                continue
+            src = Path(item["file"])
+            dest = Path(item["dest"])
+            if item["kind"] == "followups":
+                existing = load_json(dest, {}) or {}
+                incoming = load_json(src, {}) or {}
+                merged = {**existing, **incoming}
+                write_atomic(dest, json.dumps(merged, ensure_ascii=False, indent=2))
+                item["status"] = "merged"
+                applied += 1
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.is_file():
+                s_sha = hashlib.sha256(src.read_bytes()).hexdigest()
+                d_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
+                if s_sha == d_sha:
+                    item["status"] = "already_exists"
+                    continue
+                dest = dest.with_stem(f"{dest.stem}-{s_sha[:6]}")
+                item["dest"] = str(dest)
+            shutil.copy2(src, dest)
+            item["status"] = "copied"
+            applied += 1
+    return {"apply": apply, "total": len(plan), "applied": applied, "items": plan}
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1209,7 +1293,15 @@ def main() -> int:
     f.add_argument("--note", default="", help="Short handoff note")
     f.add_argument("--at", default="", help="Date YYYY-MM-DD (default: today)")
     f.add_argument("--clear", action="store_true", help="Remove the handoff note for this project")
+    i = sub.add_parser("intake", help="Classify and route mixed multi-project feedback JSON files by projectId")
+    i.add_argument("--index", required=True, help="Path to hub-index.json")
+    i.add_argument("--files", nargs="+", required=True, help="Feedback JSON files or folders to sort")
+    i.add_argument("--apply", action="store_true", help="Actually copy/merge files (default is dry-run preview)")
     args = parser.parse_args()
+    if args.cmd == "intake":
+        res = intake_feedback(Path(args.index), [Path(p) for p in args.files], apply=args.apply)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
     if args.cmd == "followup":
         data = update_followup(Path(args.out), args.id, to=args.to, note=args.note, at=args.at, clear=args.clear)
         print(json.dumps({"file": str(Path(args.out) / FOLLOWUPS_FILE), "count": len(data), "item": data.get(args.id.strip())},

@@ -493,10 +493,11 @@ function humanIssue(s) {
 function open(r) {
   if (!r) return;
   const issues = r.issues.length ? r.issues.map(i => `<div class="issue" title="${esc(i)}">${esc(humanIssue(i))}</div>`).join('') : (r.status==='未建库' ? '<div class="issue">只有原始资料，还没有建库</div>' : '<div class="issue ok">没有发现问题</div>');
-  const uncitedIssue = r.issues.find(i => i.startsWith('未引用有效原文'));
-  const uncitedCmd = (uncitedIssue && r.vault)
-    ? `用 compile-enterprise-knowledge 查看 ${r.vault}\\05_数据与审核\\20_知识库覆盖与缺口\\，核对所有「${uncitedIssue}」：有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。`
-    : '';
+  const sep = (r.vault || '').includes('/') ? '/' : '\\';
+  const webPagesHtml = [
+    ...(r.confirm_pages || []).map(p => pathRow('客户确认页', r.vault ? `${r.vault}${sep}05_数据与审核${sep}10_确认网页与反馈${sep}交付客户${sep}${p}` : p)),
+    ...(r.internal_pages || []).map(p => pathRow('内部决策页', r.vault ? `${r.vault}${sep}05_数据与审核${sep}10_确认网页与反馈${sep}内部决策${sep}${p}` : p)),
+  ].join('');
   $('detail').innerHTML = `
     <h2>${esc(r.id ? r.id + ' ' : '')}${esc(r.short)}</h2>
     <div class="sub">${esc(r.company)}</div>
@@ -514,9 +515,9 @@ function open(r) {
       ${r.cus ? `<div>客户问题</div><div>${[[r.cus_awaiting,'等客户答'],[r.cus_verify,'客户答了待核对'],[r.cus_unsent,'还没发给客户']].filter(([n])=>n).map(([n,t])=>`${t} ${n}`).join(' · ') || `未关闭 ${r.cus}`}</div>` : ''}
       <div>文章</div><div>${r.articles} 篇</div>
     </div>
-    <h3>需要关注</h3>${issues}${uncitedCmd ? `<div class="path" style="margin-top:8px"><code>${esc(uncitedCmd)}</code><button data-copy="${esc(uncitedCmd)}">复制补引指令</button></div>` : ''}
+    <h3>需要关注</h3>${issues}
     ${r.confirm_replies.length ? '<h3>还没更新进库的客户回传</h3>' + r.confirm_replies.map(f => `<div class="issue">${esc(f)}</div>`).join('') : ''}
-    <h3>位置</h3>${pathRow('知识库', r.vault)}${pathRow('原始资料', r.raw)}${(r.records||[]).map(p => pathRow('初筛记录', p)).join('')}`;
+    <h3>位置与网页</h3>${webPagesHtml}${pathRow('知识库', r.vault)}${pathRow('原始资料', r.raw)}${(r.records||[]).map(p => pathRow('初筛记录', p)).join('')}`;
   $('drawer').classList.add('open');
 }
 $('detail').onclick = e => { const b = e.target.closest('button[data-copy]'); if (b) copy(b.dataset.copy, b); };
