@@ -359,7 +359,15 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     if fresh:  # ADR-0004 #8: the vault has not changed since kb-summary.json was written; skip re-reading it
         unread = summary.get("unread_pages")  # None when the vault has no page-check todo list
         ledgers = {k: dict(v) for k, v in (summary.get("ledgers") or {}).items()}
-        articles = {"total": summary.get("articles", 0), "missing_trace": 0}
+        if "articles_excluded" not in summary and (vault / "04_文章任务/00_文章台账.md").is_file():
+            articles = kb_status.gather_articles(vault, month)
+        else:
+            articles = {
+                "total": summary.get("articles", 0),
+                "in_progress": summary.get("articles_in_progress", 0),
+                "excluded": summary.get("articles_excluded", 0),
+                "missing_trace": 0,
+            }
         site_pages, site_oldest = summary.get("website_pages", 0), summary.get("website_oldest") or None
         site_stale = bool(site_oldest) and (datetime.now() - datetime.fromisoformat(site_oldest)).days > 31
         coverage = {"unhandled_segments": summary.get("unhandled_segments", 0),
@@ -478,6 +486,8 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "broken": int(links.get("broken", 0)) + int(links.get("wiki_broken", 0)) if links_known else None,
         "unread": unread or 0,
         "articles": articles.get("total", 0),
+        "articles_in_progress": articles.get("in_progress", 0),
+        "articles_excluded": articles.get("excluded", 0),
         "website": website_text(info),
         "website_oldest": site_oldest or "",
         "website_pages": site_pages,
@@ -611,7 +621,7 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
         "id": "", "company": name, "short": clean_short_name(name), "group": group,
         "owner": "未填写", "status": "未建库", "mode": "", "light": "grey", "issues": [],
         "confirm": "—", "confirm_pages": [], "confirm_replies": [], "cus": 0, "mat": 0, "anm": 0,
-        "broken": 0, "unread": 0, "articles": 0, "website": "", "website_oldest": "", "website_pages": 0,
+        "broken": 0, "unread": 0, "articles": 0, "articles_in_progress": 0, "articles_excluded": 0, "website": "", "website_oldest": "", "website_pages": 0,
         "published": "", "batch": "", "has_release_receipt": False, "vault": "", "raw": raw,
         "raw_uploaded": "", "raw_age_days": None,
         "raw_roots": [], "records": [], "raw_change": None, "build_note": "", "email_pkg": email_pkg,

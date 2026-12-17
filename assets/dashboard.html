@@ -456,7 +456,12 @@ const COLS = [
   ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
-  ['articles','文章数',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.articles ? r.articles : '<span class="zero">0</span>','num'],
+  ['articles','文章数',r => {
+    if (r.status==='未建库') return '<span class="zero">—</span>';
+    const extra = [r.articles_in_progress ? `进行中 ${r.articles_in_progress} 篇` : '', r.articles_excluded ? `已撤回/作废 ${r.articles_excluded} 篇` : ''].filter(Boolean);
+    const tip = extra.length ? ` title="有效 ${r.articles} 篇（另有 ${extra.join(' · ')}，不计入有效产出）"` : '';
+    return r.articles ? `<span${tip}>${r.articles}</span>` : `<span class="zero"${tip}>0</span>`;
+  },'num'],
   ['published','最近发布',r => esc(r.published || '—')],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
@@ -513,7 +518,7 @@ function open(r) {
       ${r.build_note ? `<div>批量建库</div><div>${esc(r.build_note)}</div>` : ''}
       <div>待办</div><div>${r.status==='未建库' ? '—' : `待客户补充 ${r.cus} · 源资料处理 ${r.mat} · 事实异常 ${r.anm}`}</div>
       ${r.cus ? `<div>客户问题</div><div>${[[r.cus_awaiting,'等客户答'],[r.cus_verify,'客户答了待核对'],[r.cus_unsent,'还没发给客户']].filter(([n])=>n).map(([n,t])=>`${t} ${n}`).join(' · ') || `未关闭 ${r.cus}`}</div>` : ''}
-      <div>文章</div><div>${r.articles} 篇</div>
+      <div>文章</div><div>${r.articles} 篇${(r.articles_in_progress || r.articles_excluded) ? '（' + [[r.articles_in_progress,'进行中'],[r.articles_excluded,'已撤回/作废']].filter(([n])=>n).map(([n,t])=>`${t} ${n} 篇`).join(' · ') + '）' : ''}</div>
     </div>
     <h3>需要关注</h3>${issues}
     ${r.confirm_replies.length ? '<h3>还没更新进库的客户回传</h3>' + r.confirm_replies.map(f => `<div class="issue">${esc(f)}</div>`).join('') : ''}
