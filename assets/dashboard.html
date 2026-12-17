@@ -42,9 +42,8 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .grow .bar span:last-child{border-radius:0 4px 4px 0}
 .grow .bar span:only-child{border-radius:4px}
 .grow .c{color:var(--muted);text-align:right}
-.tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
-@media (max-width:1100px){.tiers{grid-template-columns:1fr 1fr}}
-@media (max-width:640px){.tiers{grid-template-columns:1fr}}
+.tiers{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media (max-width:960px){.tiers{grid-template-columns:1fr}}
 .tier .hint{color:var(--muted);font-size:12px;margin:-4px 0 8px}
 .tier li .cmd{display:flex;gap:6px;margin-top:6px}
 .tier li .cmd code{flex:1;background:var(--card);border-radius:6px;padding:3px 6px;font-size:11px;word-break:break-all;color:var(--text)}
@@ -55,7 +54,7 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .tier h3 .pile-cnt{color:var(--muted);font-weight:500}
 .tier h3 .pile-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px;font-weight:500}
 .tier h3 .pile-copy:hover{border-color:var(--accent);color:var(--accent)}
-.tier ul{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+.tier ul{list-style:none;margin:0;padding:0;max-height:460px;overflow:auto}
 .tier li{padding:8px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
 .tier li:hover{outline:1px solid var(--accent)}
 .tier li b{font-weight:600}.tier li div{color:var(--muted);font-size:12px}
@@ -158,8 +157,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const STATUS = [...(DATA.rows.some(r=>r.status==='待核实') ? ['待核实'] : []),'未建库','建库中','建库中（需人处理）','进度停滞','已发布（未纳入扫描）','已发布·极速版','已发布·完整版（部分核对）','已发布·完整版'];
 const STATUS_COLOR = {'待核实':'var(--yellow)','未建库':'var(--grey)','建库中':'var(--accent)','进度停滞':'var(--yellow)','建库中（需人处理）':'var(--orange)','已发布（未纳入扫描）':'var(--muted)','已发布·极速版':'var(--yellow)','已发布·完整版（部分核对）':'var(--green-part)','已发布·完整版':'var(--green)'};
 const STATUS_TAG = {'待核实':'s1','未建库':'s0','建库中':'s5','进度停滞':'s1','建库中（需人处理）':'s7','已发布（未纳入扫描）':'s0','已发布·极速版':'s1','已发布·完整版（部分核对）':'s3','已发布·完整版':'s2'};
-const CONFIRM = ['未出页','无需出页','已出页','有新回传待更新','回传已处理'];
-const CONFIRM_TAG = {'未出页':'c0','无需出页':'c3','已出页':'c1','有新回传待更新':'c2','回传已处理':'c3'};
+const CONFIRM = ['未出页','无需出页','已出页','已交给优化师','有新回传待更新','回传已处理'];
+const CONFIRM_TAG = {'未出页':'c0','无需出页':'c3','已出页':'c1','已交给优化师':'c1','有新回传待更新':'c2','回传已处理':'c3'};
 const rows = DATA.rows;
 const isAll = DATA.scope === '全部';
 let sortKey = 'light', sortDir = 1, quick = null;
@@ -220,10 +219,11 @@ const OPT_SUBS = [
   ['unbuilt','待建库（7 天内）','复制建库指令'],
 ];
 const SPEC_SUBS = [
-  ['review','回传 / 核对处理','复制处理指令'],
-  ['raw_update','原始资料更新','复制增量更新指令'],
-  ['unbuilt_overdue','超 7 天未建库（转专员）','复制建库指令'],
-  ['upgrade','补全完整版','复制补全指令'],
+  ['review','回传 / 复核 / 异常处理','复制给 Codex'],
+  ['uncited','补齐未引用有效原文','复制给 Codex'],
+  ['raw_update','原始资料更新','复制给 Codex'],
+  ['unbuilt_overdue','超 7 天未建库（转专员）','复制给 Codex'],
+  ['upgrade','补全完整版','复制给 Codex'],
 ];
 const LV = {1:'急',2:'中',3:'缓'};
 const FU_STORAGE = 'kb_hub_followups_v1';
@@ -238,6 +238,16 @@ function mergedFollowups() {
   return out;
 }
 function fuKey(x) { return x.id || x.short; }
+function confirmationStatus(row) {
+  if (row.confirm !== '已出页') return row.confirm;
+  const followups = mergedFollowups();
+  return (row.cus_awaiting > 0 || followups[fuKey(row)] || followups[row.short]) ? '已交给优化师' : '已出页';
+}
+function confirmationLabel(row, status) {
+  if (status === '回传已处理' && row.cus) return '部分已答（剩 ' + row.cus + '）';
+  if (status === '已出页' && row.confirm_review && row.confirm_review !== '已复核') return status + ' · ' + row.confirm_review;
+  return status;
+}
 function fuAgeDays(at) {
   if (!at) return 0;
   const d = new Date(at + 'T00:00:00');
@@ -253,7 +263,13 @@ function pilePrompt(k, list) {
     specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，查看 01_待客户补充事项.md 核对原答复与未答项，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（保留 CUS 编号与 JSON 回传按钮，不要手搓独立 HTML）；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
     client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出待客户答复的条目，按项目分别整理成简短礼貌的跟催消息给我。',
   };
-  return `读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
+  const pileSkills = {
+    auto: 'compile-enterprise-knowledge 和 kb-governance',
+    optimizer: 'batch-kb、compile-enterprise-knowledge 和 customer-confirmation-webpage',
+    specialist: 'compile-enterprise-knowledge 和 customer-confirmation-webpage',
+    client: 'kb-governance（只读不改库）',
+  };
+  return `请使用 ${pileSkills[k] || 'compile-enterprise-knowledge'} Skill，读取 ${idx} 的 piles.${k}（范围：${scope}，共 ${list.length} 项：${names}）。${tasks[k] || ''}`;
 }
 function subPrompt(k, sk, list) {
   const idx = DATA.index_path || 'hub-index.json';
@@ -261,19 +277,29 @@ function subPrompt(k, sk, list) {
   const names = list.slice(0, 12).map(x => (x.id ? x.id + ' ' : '') + x.short).join('、') + (list.length > 12 ? ` 等 ${list.length} 项` : '');
   const rawList = list.filter(x => x.raw).map(x => `${x.short}：${x.raw}`).join('；');
   if (sk === 'unbuilt' || sk === 'unbuilt_overdue') {
+    const buildSkill = list.length >= 3 ? 'batch-kb' : 'compile-enterprise-knowledge';
     const prefix = sk === 'unbuilt_overdue'
-      ? `这些原始资料已上传满 7 天未建库（范围：${scope}，共 ${list.length} 项：${names}），先列出清单方便我跟优化师确认，同时直接用 batch-kb 跑阶段 1 预检出勾选页`
-      : `请用 batch-kb 对以下待建库项目跑阶段 1 预检并生成勾选确认页（范围：${scope}，共 ${list.length} 项：${names}）`;
+      ? `请使用 ${buildSkill} Skill：这些原始资料已上传满 7 天未建库（范围：${scope}，共 ${list.length} 项：${names}），先列出清单方便我跟优化师确认，同时跑阶段 1 预检出勾选/确认页`
+      : `请使用 ${buildSkill} Skill 对以下待建库项目跑阶段 1 预检并生成勾选/确认页（范围：${scope}，共 ${list.length} 项：${names}）`;
     return `${prefix}，不要直接发布，等我勾选确认后再建库。${rawList ? `原始资料路径：${rawList}。` : `目录见 ${idx} 的 piles.${k}。`}`;
   }
+  const subSkills = {
+    stuck: 'batch-kb 和 compile-enterprise-knowledge',
+    confirm: 'customer-confirmation-webpage 和 compile-enterprise-knowledge',
+    review: 'compile-enterprise-knowledge 和 customer-confirmation-webpage',
+    uncited: 'compile-enterprise-knowledge',
+    raw_update: 'compile-enterprise-knowledge',
+    upgrade: 'compile-enterprise-knowledge',
+  };
   const map = {
     stuck: '只处理「建库卡住」这几项：停滞或需人处理的先读批量建库报告或进度卡说明卡点，等我确认后再继续。',
     confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出页但待复核的先按 customer-confirmation-webpage 逐题复核；已复核的核对路径方便我发给优化师。',
-    review: '只处理「回传 / 核对处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
+    review: '只处理「回传 / 复核 / 异常处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
+    uncited: '只处理「补齐未引用有效原文」这几项：逐个打开各项目知识库的 05_数据与审核/20_知识库覆盖与缺口/，核对未引用有效原文清单——有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。先汇总补引清单等我确认后再落盘发布。',
     raw_update: '只处理「原始资料更新」这几项：对比各项目原始资料目录与初筛清单的新增/改动文件，先列出增量更新方案（必要时先跑 --deep-raw-check 核对子目录），等我确认后再增量更新知识库并发布。',
     upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
   };
-  return `读取 ${idx} 的 piles.${k}（子组：${sk}，范围：${scope}，共 ${list.length} 项：${names}）。${map[sk] || ''}`;
+  return `请使用 ${subSkills[sk] || 'compile-enterprise-knowledge'} Skill，读取 ${idx} 的 piles.${k}（子组：${sk}，范围：${scope}，共 ${list.length} 项：${names}）。${map[sk] || ''}`;
 }
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
@@ -334,41 +360,59 @@ function drawPiles() {
       livePiles.client.push(x);
     }
   }
-  $('tiers').innerHTML = PILES.map(([c,k,t,hint]) => {
-    const rawList = livePiles[k] || [];
-    if (k === 'optimizer') {
-      const mainList = rawList.filter(x => x.sub !== 'express_note');
-      const expressList = rawList.filter(x => x.sub === 'express_note');
-      const cntHtml = `<span class="pile-cnt">${mainList.length}${expressList.length ? ` <small>+${expressList.length} 备忘</small>` : ''}</span>`;
-      const bodyParts = OPT_SUBS.map(([sk, stitle, sbtn]) => {
-        const subItems = mainList.filter(x => (x.sub || 'unbuilt') === sk)
-          .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
-        if (!subItems.length) return '';
-        const scopy = `<button class="sub-copy" data-copy="${esc(subPrompt(k, sk, subItems))}">${sbtn}</button>`;
-        return `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${scopy}</div>`
-          + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
-      }).filter(Boolean).join('');
-      const foldHtml = expressList.length
-        ? `<details class="opt-fold"><summary>极速版备忘（${expressList.length} 项，极速版暂未出页）</summary><ul>${expressList.map(x => renderPileCard(x, k, fuMap)).join('')}</ul></details>`
-        : '';
-      return `<div class="tier ${c}"><h3><span>${t}</span>${cntHtml}</h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无待办</div>'}</ul>${foldHtml}</div>`;
-    }
-    if (k === 'specialist') {
-      const bodyParts = SPEC_SUBS.map(([sk, stitle, sbtn]) => {
-        const subItems = rawList.filter(x => (x.sub || 'review') === sk)
-          .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
-        if (!subItems.length) return '';
-        const scopy = `<button class="sub-copy" data-copy="${esc(subPrompt(k, sk, subItems))}">${sbtn}</button>`;
-        return `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${scopy}</div>`
-          + subItems.map(x => renderPileCard(x, k, fuMap)).join('');
-      }).filter(Boolean).join('');
-      return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${rawList.length}</span></h3><div class="hint">${hint}</div><ul>${bodyParts || '<div class="empty">暂无</div>'}</ul></div>`;
-    }
-    const copyBtn = rawList.length ? `<button class="pile-copy" data-copy="${esc(pilePrompt(k, rawList))}">复制整堆指令</button>` : '';
-    return `<div class="tier ${c}"><h3><span>${t}</span><span class="pile-cnt">${rawList.length}</span>${copyBtn}</h3><div class="hint">${hint}</div><ul>${
-      rawList.length ? rawList.map(x => renderPileCard(x, k, fuMap)).join('') : '<div class="empty">暂无</div>'
-    }</ul></div>`;
-  }).join('');
+  const codexGroups = [];
+  if (livePiles.auto.length) {
+    codexGroups.push(
+      `<div class="sub-hd"><span>断链 / 缺索引 / 官网超期 (${livePiles.auto.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(pilePrompt('auto', livePiles.auto))}">复制给 Codex</button></div>`
+      + livePiles.auto.map(x => renderPileCard(x, 'auto', fuMap)).join('')
+    );
+  }
+  for (const [sk, stitle, sbtn] of SPEC_SUBS) {
+    const subItems = livePiles.specialist.filter(x => (x.sub || 'review') === sk)
+      .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
+    if (!subItems.length) continue;
+    codexGroups.push(
+      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></div>`
+      + subItems.map(x => renderPileCard(x, 'specialist', fuMap)).join('')
+    );
+  }
+  const codexTotal = livePiles.auto.length + livePiles.specialist.length;
+
+  const peopleGroups = [];
+  const optMain = livePiles.optimizer.filter(x => x.sub !== 'express_note');
+  const optExpress = livePiles.optimizer.filter(x => x.sub === 'express_note');
+  for (const [sk, stitle, sbtn] of OPT_SUBS) {
+    const subItems = optMain.filter(x => (x.sub || 'unbuilt') === sk)
+      .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
+    if (!subItems.length) continue;
+    peopleGroups.push(
+      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, subItems))}">${sbtn}</button></div>`
+      + subItems.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
+    );
+  }
+  if (livePiles.client.length) {
+    peopleGroups.push(
+      `<div class="sub-hd"><span>已交给优化师，等客户回传 (${livePiles.client.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(pilePrompt('client', livePiles.client))}">复制催办话术</button></div>`
+      + livePiles.client.map(x => renderPileCard(x, 'client', fuMap)).join('')
+    );
+  }
+  const peopleTotal = optMain.length + livePiles.client.length;
+  const foldHtml = optExpress.length
+    ? `<details class="opt-fold"><summary>极速版备忘（${optExpress.length} 项，极速版暂未出页）</summary><ul>${optExpress.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')}</ul></details>`
+    : '';
+
+  $('tiers').innerHTML = [
+    `<div class="tier t1"><h3><span>🤖 交给 Codex 批量处理</span><span class="pile-cnt">${codexTotal}</span></h3>`
+      + `<div class="hint">按动作自动归组，空组自动隐藏；点右侧按钮一键复制给 Codex</div>`
+      + `<ul>${codexGroups.join('') || '<div class="empty">当前没有待处理项</div>'}</ul></div>`,
+    `<div class="tier t2"><h3><span>👥 找人跟进（优化师 / 等客户）</span><span class="pile-cnt">${peopleTotal}${optExpress.length ? ` <small>+${optExpress.length} 备忘</small>` : ''}</span></h3>`
+      + `<div class="hint">发确认页、催客户回传、7 天内新资料建库；点「标记已通知」后自动归入等回传</div>`
+      + `<ul>${peopleGroups.join('') || '<div class="empty">当前没有待跟进项</div>'}</ul>${foldHtml}</div>`,
+  ].join('');
 }
 drawPiles();
 $('tiers').onclick = e => {
@@ -381,6 +425,7 @@ $('tiers').onclick = e => {
     else { localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note: '在看板标记已通知'}; }
     try { localStorage.setItem(FU_STORAGE, JSON.stringify(localFu)); } catch (_e) {}
     drawPiles();
+    draw();
     return;
   }
   const li = e.target.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key));
@@ -402,7 +447,12 @@ const COLS = [
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
-  ['confirm','客户确认',r => r.confirm === '—' ? '<span class="zero">—</span>' : `<span class="tag ${r.confirm==='回传已处理'&&r.cus ? 'c1' : (CONFIRM_TAG[r.confirm] || 'c0')}">${esc(r.confirm==='回传已处理'&&r.cus ? `部分已答（剩 ${r.cus}）` : r.confirm)}${r.confirm==='已出页' && r.confirm_review ? ' · '+esc(r.confirm_review) : ''}</span>`],
+  ['confirm','客户确认',r => {
+    const status = confirmationStatus(r);
+    if (status === '—') return '<span class="zero">—</span>';
+    const tag = status === '回传已处理' && r.cus ? 'c1' : (CONFIRM_TAG[status] || 'c0');
+    return `<span class="tag ${tag}">${esc(confirmationLabel(r, status))}</span>`;
+  }],
   ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
@@ -410,13 +460,13 @@ const COLS = [
   ['published','最近发布',r => esc(r.published || '—')],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
-const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='status' ? STATUS.indexOf(r.status) : r[k];
+const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : r[k];
 $('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c==='num'?'num':''}">${t}</th>`).join('');
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
 function draw() {
   const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
-  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!o || r.owner===o) && (!s || r.status===s) && (!c || r.confirm===c) && (!l || r.light===l)
+  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!o || r.owner===o) && (!s || r.status===s) && (!c || confirmationStatus(r)===c) && (!l || r.light===l)
     && (!q || [r.id,r.company,r.short,r.owner,r.raw,r.vault].join(' ').toLowerCase().includes(q)))
     .sort((a,b) => { const x = val(a,sortKey), y = val(b,sortKey); return (x > y ? 1 : x < y ? -1 : 0) * sortDir || String(a.id).localeCompare(String(b.id)); });
   $('body').innerHTML = list.map((r,i) => `<tr data-i="${rows.indexOf(r)}">${COLS.map(([k,,f,c]) => `<td class="${c||''}">${f(r)}</td>`).join('')}</tr>`).join('')
@@ -443,6 +493,10 @@ function humanIssue(s) {
 function open(r) {
   if (!r) return;
   const issues = r.issues.length ? r.issues.map(i => `<div class="issue" title="${esc(i)}">${esc(humanIssue(i))}</div>`).join('') : (r.status==='未建库' ? '<div class="issue">只有原始资料，还没有建库</div>' : '<div class="issue ok">没有发现问题</div>');
+  const uncitedIssue = r.issues.find(i => i.startsWith('未引用有效原文'));
+  const uncitedCmd = (uncitedIssue && r.vault)
+    ? `用 compile-enterprise-knowledge 查看 ${r.vault}\\05_数据与审核\\20_知识库覆盖与缺口\\，核对所有「${uncitedIssue}」：有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。`
+    : '';
   $('detail').innerHTML = `
     <h2>${esc(r.id ? r.id + ' ' : '')}${esc(r.short)}</h2>
     <div class="sub">${esc(r.company)}</div>
@@ -450,7 +504,7 @@ function open(r) {
       <div>组</div><div>${esc(r.group)}</div>
       <div>负责人</div><div>${esc(r.owner)}</div>
       <div>主状态</div><div>${esc(r.status)}</div>
-      <div>客户确认</div><div>${esc(r.confirm)} ${esc(r.confirm_review || "")}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
+      <div>客户确认</div><div>${esc(confirmationLabel(r, confirmationStatus(r)))}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
       <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
       <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>
       <div>邮箱资料</div><div>${r.email_pkg ? '有（销售带回的初筛包）' : '没有发现'}</div>
@@ -460,7 +514,7 @@ function open(r) {
       ${r.cus ? `<div>客户问题</div><div>${[[r.cus_awaiting,'等客户答'],[r.cus_verify,'客户答了待核对'],[r.cus_unsent,'还没发给客户']].filter(([n])=>n).map(([n,t])=>`${t} ${n}`).join(' · ') || `未关闭 ${r.cus}`}</div>` : ''}
       <div>文章</div><div>${r.articles} 篇</div>
     </div>
-    <h3>需要关注</h3>${issues}
+    <h3>需要关注</h3>${issues}${uncitedCmd ? `<div class="path" style="margin-top:8px"><code>${esc(uncitedCmd)}</code><button data-copy="${esc(uncitedCmd)}">复制补引指令</button></div>` : ''}
     ${r.confirm_replies.length ? '<h3>还没更新进库的客户回传</h3>' + r.confirm_replies.map(f => `<div class="issue">${esc(f)}</div>`).join('') : ''}
     <h3>位置</h3>${pathRow('知识库', r.vault)}${pathRow('原始资料', r.raw)}${(r.records||[]).map(p => pathRow('初筛记录', p)).join('')}`;
   $('drawer').classList.add('open');

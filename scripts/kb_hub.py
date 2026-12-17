@@ -391,6 +391,15 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     else:
         links, links_known = {"broken": 0, "wiki_broken": 0}, False
     index_path = vault / "02_源资料/knowledge-index.sqlite"
+    overview_path = vault / "01_工作台/00_知识库总览.md"
+    is_skeleton = (
+        not published
+        and not index_path.is_file()
+        and not (vault / "02_源资料/10_净化原文").is_dir()
+        and not (vault / STATE / "published.json").is_file()
+        and overview_path.is_file()
+        and "发布后自动更新" in overview_path.read_text(encoding="utf-8", errors="ignore")
+    )
     vstate = {
         "coverage": coverage, "links": links, "index_exists": index_path.is_file(), "token_days": None,
         "ledger_counts": ledgers, "website_stale": site_stale, "website_oldest": site_oldest,
@@ -448,14 +457,14 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "short": m.group(2) if m else vault.name,
         "group": group,
         "owner": owner or "未填写",
-        "status": "已发布·" + mode,
-        "mode": mode,
-        "light": {"🔴": "red", "🟡": "yellow", "🟢": "green"}.get(light[:1], "yellow"),
-        "issues": [i for i in issues if i != "无异常"],
-        "confirm": track,
-        "confirm_pages": pages,
-        "confirm_review": review_status(vault, pages),
-        "confirm_replies": replies,
+        "status": "建库中" if is_skeleton else ("已发布·" + mode),
+        "mode": "" if is_skeleton else mode,
+        "light": "grey" if is_skeleton else {"🔴": "red", "🟡": "yellow", "🟢": "green"}.get(light[:1], "yellow"),
+        "issues": ["仅初始化项目骨架，尚未正式建库发布"] if is_skeleton else [i for i in issues if i != "无异常"],
+        "confirm": "—" if is_skeleton else track,
+        "confirm_pages": [] if is_skeleton else pages,
+        "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
+        "confirm_replies": [] if is_skeleton else replies,
         "cus": cus_info.get("pending", 0),
         "cus_awaiting": cus_info.get("awaiting_reply", 0),
         "cus_verify": cus_info.get("to_verify", 0),
@@ -478,7 +487,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "raw_change": change if change_known else None,
         "build_note": "",
         "email_pkg": False,
-        "card_group": str(card.get("group") or ""),
+        "card_group": str(card.get("group") or info.get("所属小组") or ""),
     }
 
 
@@ -954,6 +963,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 elif issue.startswith("整理未处理段") or issue.startswith("项目号重复"):
                     found["specialist"].append((1, issue, ""))
                     spec_subs.append("review")
+                elif issue.startswith("未引用有效原文"):
+                    found["specialist"].append((2, issue, ""))
+                    spec_subs.append("uncited")
             if r["confirm"] == NEW_REPLY:
                 found["specialist"].append((1, f"有 {len(r['confirm_replies'])} 份客户回传还没更新进库（先 apply_answers --dry-run 预演）", ""))
                 spec_subs.append("review")
@@ -1015,7 +1027,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
-        spec_rank = {"review": 0, "raw_update": 1, "unbuilt_overdue": 2, "upgrade": 3}
+        spec_rank = {"review": 0, "raw_update": 1, "unbuilt_overdue": 2, "uncited": 3, "upgrade": 4}
         primary_spec_sub = min(spec_subs, key=lambda s: spec_rank.get(s, 9)) if spec_subs else ""
         for pile, hits in found.items():
             if not hits:
