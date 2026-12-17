@@ -254,14 +254,22 @@ function confirmPagePaths(r) {
 function confirmDingTalkForOwner(owner, group, items, withHeader) {
   const name = owner && owner !== '未填写' ? owner : '同学';
   const head = withHeader ? `【${group ? group + ' · ' : ''}${name}】\n` : '';
-  const tip = '\n\n（打开方式：复制路径粘贴到电脑「此电脑」顶部地址栏回车即可；或在共享盘 onlytest1 的「知识库」对应目录里找到该 .html 网页发给客户）';
+  const notes = [
+    '【发送注意事项】',
+    '1. 这不是线上网址，请不要把下面的路径直接发给客户（客户打不开）。它是一个像 Word 一样的离线文件（.html），请先在电脑文件夹里找到它，把文件本身发给客户：复制路径粘贴到「此电脑」顶部地址栏回车，或在共享盘 onlytest1 → 知识库 对应目录里找到 .html 文件。',
+    '2. 做成 .html 是为了把问题和原件截图包在一起，方便客户直接看、不用回原文件翻找。它不会自动同步进度（换浏览器或换设备不会保留已填内容），请提醒客户填完后点击页面里的「导出反馈」，把下载的 JSON 或 CSV 文件发回给你，你再钉钉发给我就好。',
+    '3. 如果客户暂时没确认，对应这几处待核实内容在知识库里会保留标记、不会被引用，知识库其他部分正常使用不受影响。',
+  ].join('\n');
+  const clientMsg = items.length === 1
+    ? `【可直接复制发给客户的话术】\n您好，请下载并双击打开附件《${items[0].x.short}-客户确认页.html》。页面列出了需要您确认的产品资料，并附有原始证据和标亮位置。请逐项选择；需要修改时请填写正确型号、参数和单位；暂时无法确认的项目可以标记“稍后确认/还需内部确认”。完成后点击“导出反馈”，将下载的 JSON 或 CSV 文件回复给我们即可，无需另行查找原文件页码。谢谢！`
+    : '【可直接复制发给客户的话术（发对应项目时把《项目名》替换一下即可）】\n您好，请下载并双击打开附件《项目名-客户确认页.html》。页面列出了需要您确认的产品资料，并附有原始证据和标亮位置。请逐项选择；需要修改时请填写正确型号、参数和单位；暂时无法确认的项目可以标记“稍后确认/还需内部确认”。完成后点击“导出反馈”，将下载的 JSON 或 CSV 文件回复给我们即可，无需另行查找原文件页码。谢谢！';
   if (items.length === 1) {
     const {x, r, paths} = items[0];
     const tag = x.id ? `${x.short}（${x.id}）` : x.short;
-    return `${head}${name}你好，麻烦把下面这份客户确认页发给${x.short}客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${tag}\n${paths.join('\n')}${tip}`;
+    return `${head}${name}你好，麻烦把下面这份客户确认页（.html 离线文件）发给${x.short}客户确认：\n\n${tag}\n${paths.join('\n')}\n\n${notes}\n\n${clientMsg}`;
   }
   const lines = items.map(({x, paths}, i) => `${i + 1}. ${x.id ? `${x.short}（${x.id}）` : x.short}\n${paths.join('\n')}`).join('\n\n');
-  return `${head}${name}你好，麻烦把下面 ${items.length} 份客户确认页发给对应客户，请他们在网页里逐题确认后点击导出 JSON 回传回来，回传的 JSON 文件直接钉钉发给我就好：\n\n${lines}${tip}`;
+  return `${head}${name}你好，麻烦把下面 ${items.length} 份客户确认页（.html 离线文件）分别发给对应客户确认：\n\n${lines}\n\n${notes}\n\n${clientMsg}`;
 }
 function confirmDingTalkText(list) {
   const byOwner = new Map();
