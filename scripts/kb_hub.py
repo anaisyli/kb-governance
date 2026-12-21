@@ -290,6 +290,7 @@ WATCHED_FILES = (
     "05_数据与审核/50_运行记录/release-receipt.json",
     "05_数据与审核/50_运行记录/compile-enterprise-knowledge-receipt.json",
     "05_数据与审核/70_构建状态/kb-config.json", "05_数据与审核/70_构建状态/page-check/todo.jsonl",
+    "05_数据与审核/70_构建状态/light-finalize.json", "05_数据与审核/70_构建状态/客户词典.json",
 )
 WATCHED_DIRS = ("05_数据与审核/30_异常与待决定", "05_数据与审核/10_确认网页与反馈/交付客户")
 
@@ -370,8 +371,19 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
             }
         site_pages, site_oldest = summary.get("website_pages", 0), summary.get("website_oldest") or None
         site_stale = bool(site_oldest) and (datetime.now() - datetime.fromisoformat(site_oldest)).days > 31
-        coverage = {"unhandled_segments": summary.get("unhandled_segments", 0),
-                    "uncited_docs": summary.get("uncited_docs", 0), "section_summary": ""}
+        if "light_version" in summary:
+            coverage = {
+                "unhandled_segments": summary.get("unhandled_segments", 0),
+                "uncited_docs": summary.get("uncited_docs", 0),
+                "section_summary": "",
+                "light_version": bool(summary.get("light_version")),
+                "finalize_ok": summary.get("finalize_ok"),
+                "section_counts": summary.get("section_counts") or {},
+                "self_test": summary.get("self_test") or {},
+                "dictionary_pending": int(summary.get("dictionary_pending") or 0),
+            }
+        else:
+            coverage = kb_status.gather_coverage_vault(vault)
     else:
         unread = unread_pages(vault)
         _, ledgers = kb_status.gather_ledgers_vault(vault)
@@ -462,10 +474,47 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     placeholder = {"待指定", "内容运营（待指定）", "内容运营", "Codex"}
     owner = next((o for o in (info.get("内容运营负责人"), release.get("owner"), summary.get("owner"), card.get("owner"))
                   if o and o not in placeholder), "")
+    dictionary = load_json(vault / STATE / "客户词典.json", {}) or {}
+    wp = cfg.get("website_profile") if isinstance(cfg.get("website_profile"), dict) else {}
+    wp_ind = (wp.get("fields") or {}).get("行业或业务类别") if isinstance(wp.get("fields"), dict) else {}
+    industry = str(
+        summary.get("industry")
+        or cfg.get("industry")
+        or (wp_ind.get("value") if isinstance(wp_ind, dict) and wp_ind.get("judgment") != "官网不足" else "")
+        or dictionary.get("industry")
+        or ""
+    ).strip()
+    if is_skeleton:
+        curation_state = ""
+    elif not coverage.get("light_version"):
+        curation_state = "旧版（未建词典）"
+    else:
+        c_parts = ["新版"]
+        if coverage.get("finalize_ok") is False:
+            c_parts.append("收尾失败")
+        sc = coverage.get("section_counts") or {}
+        if sc:
+            c_parts.append(f"待整理 {int(sc.get('待整理') or 0)}")
+            c_parts.append(f"缺 {int(sc.get('缺') or 0)}")
+        st = coverage.get("self_test") or {}
+        st_total = int(st.get("sections") or 0)
+        st_found = int(st.get("found") or 0)
+        if st_total > 0:
+            c_parts.append(f"找回 {st_found * 100 // st_total}%")
+        if int(coverage.get("dictionary_pending") or 0) > 0:
+            c_parts.append(f"补词典 {int(coverage['dictionary_pending'])}")
+        curation_state = " · ".join(c_parts)
     return {
         "id": cfg.get("project_id") or (m.group(1) if m else ""),
         "company": cfg.get("company") or (m.group(2) if m else vault.name),
         "short": m.group(2) if m else vault.name,
+        "industry": industry,
+        "curation_state": curation_state,
+        "light_version": bool(coverage.get("light_version")),
+        "finalize_ok": coverage.get("finalize_ok"),
+        "section_counts": coverage.get("section_counts") or {},
+        "self_test": coverage.get("self_test") or {},
+        "dictionary_pending": int(coverage.get("dictionary_pending") or 0),
         "group": group,
         "owner": owner or "未填写",
         "status": "建库中" if is_skeleton else ("已发布·" + mode),

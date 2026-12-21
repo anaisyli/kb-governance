@@ -130,8 +130,9 @@ td.name{white-space:normal;min-width:140px}
   </section>
   <section>
     <div class="filters">
-      <input id="q" placeholder="搜索项目号 / 客户名 / 负责人 / 文件夹名">
+      <input id="q" placeholder="搜索项目号 / 客户名 / 行业 / 负责人 / 文件夹名">
       <select id="fGroup"><option value="">全部组</option></select>
+      <select id="fIndustry"><option value="">全部行业</option></select>
       <select id="fOwner"><option value="">全部负责人</option></select>
       <select id="fStatus"><option value="">全部主状态</option></select>
       <select id="fConfirm"><option value="">全部确认状态</option></select>
@@ -524,16 +525,18 @@ if ($('exportFu')) $('exportFu').onclick = () => {
 };
 
 const fill = (id, vals) => $(id).insertAdjacentHTML('beforeend', vals.map(v => `<option>${esc(v)}</option>`).join(''));
-fill('fGroup', groupNames); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
+fill('fGroup', groupNames); fill('fIndustry', [...new Set(rows.map(r => r.industry).filter(Boolean))].sort()); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
 if (!isAll) $('fGroup').style.display = 'none';
 
 const COLS = [
   ['light','',r => `<span class="dot ${r.light}" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>`],
   ['id','项目号',r => esc(r.id || '—')],
   ['short','客户',r => esc(r.short), 'name'],
+  ['industry','行业',r => r.industry ? esc(r.industry) : '<span class="zero">—</span>'],
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
+  ['curation_state','整理状态',r => (r.status==='未建库' || !r.curation_state) ? '<span class="zero">—</span>' : esc(r.curation_state)],
   ['confirm','客户确认',r => {
     const status = confirmationStatus(r);
     if (status === '—') return '<span class="zero">—</span>';
@@ -557,16 +560,16 @@ $('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c==='nu
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
 function draw() {
-  const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
-  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!o || r.owner===o) && (!s || r.status===s) && (!c || confirmationStatus(r)===c) && (!l || r.light===l)
-    && (!q || [r.id,r.company,r.short,r.owner,r.raw,r.vault].join(' ').toLowerCase().includes(q)))
+  const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, ind = $('fIndustry').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
+  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!ind || r.industry===ind) && (!o || r.owner===o) && (!s || r.status===s) && (!c || confirmationStatus(r)===c) && (!l || r.light===l)
+    && (!q || [r.id,r.company,r.short,r.industry,r.curation_state,r.owner,r.raw,r.vault].join(' ').toLowerCase().includes(q)))
     .sort((a,b) => { const x = val(a,sortKey), y = val(b,sortKey); return (x > y ? 1 : x < y ? -1 : 0) * sortDir || String(a.id).localeCompare(String(b.id)); });
   $('body').innerHTML = list.map((r,i) => `<tr data-i="${rows.indexOf(r)}">${COLS.map(([k,,f,c]) => `<td class="${c||''}">${f(r)}</td>`).join('')}</tr>`).join('')
     || `<tr><td colspan="${COLS.length}" class="empty" style="text-align:center;padding:30px">没有符合条件的项目</td></tr>`;
   $('count').textContent = `显示 ${list.length} / ${rows.length} 个项目` + (quick ? '（已按卡片筛选）' : '');
 }
-['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).addEventListener('input', draw));
-$('reset').onclick = () => { ['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).value=''); quick = null; draw(); };
+['q','fGroup','fIndustry','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).addEventListener('input', draw));
+$('reset').onclick = () => { ['q','fGroup','fIndustry','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).value=''); quick = null; draw(); };
 $('body').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (tr) open(rows[+tr.dataset.i]); };
 
 function copy(text, btn) {
