@@ -615,6 +615,31 @@ def raw_projects(cfg: dict[str, Any], errors: list[str] | None = None) -> list[d
     return found
 
 
+def legacy_raw_changes(raw_folder: Path, published: str) -> dict[str, Any] | None:
+    """Fallback for old 初筛包 vaults without 初筛设置.json: flag first-level items newer than last publish."""
+    if not published:
+        return None
+    try:
+        pub_ts = datetime.strptime(published[:16], "%Y-%m-%d %H:%M").timestamp() + 300
+    except ValueError:
+        return None
+    added = 0
+    try:
+        with os.scandir(raw_folder) as it:
+            for entry in it:
+                if RAW_IGNORE.match(entry.name):
+                    continue
+                try:
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
+                except OSError:
+                    continue
+                if mtime > pub_ts and (entry.is_file(follow_symlinks=False) or _has_real_files(Path(entry.path))):
+                    added += 1
+    except OSError:
+        return None
+    return {"added": added, "changed": 0, "missing": 0, "depth": "top"}
+
+
 def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def norm(p: str | Path) -> str:
         return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/")
@@ -640,6 +665,16 @@ def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[di
         if hit:
             hit["raw"] = str(raw["path"])
             hit["email_pkg"] = has_email_package(raw["path"])
+            if hit.get("raw_change") is None and not hit.get("raw_roots") and hit.get("published"):
+                diff = legacy_raw_changes(raw["path"], str(hit["published"]))
+                if diff is not None:
+                    hit["raw_change"] = diff
+                    if diff["added"]:
+                        hit["issues"] = [i for i in hit.get("issues", []) if i != "无异常"] + [
+                            f"原始资料有变化：新增 {diff['added']} 项（第一层，晚于最近发布时间）"
+                        ]
+                        if hit.get("light") == "green":
+                            hit["light"] = "yellow"
         else:
             row = blank_row(raw["path"].name, raw["group"] or "未分组", str(raw["path"]),
                             has_email_package(raw["path"]))
