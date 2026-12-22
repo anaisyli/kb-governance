@@ -218,7 +218,12 @@ def _has_real_files(folder: Path) -> bool:
         return False
 
 
-def raw_changes(record: Path, roots: dict[str, str], deep: bool = False) -> dict[str, Any] | None:
+def raw_changes(
+    record: Path,
+    roots: dict[str, str],
+    deep: bool = False,
+    covered_roots: set[str] | None = None,
+) -> dict[str, Any] | None:
     """Compare the raw folders with 初筛清单.csv since screening.
 
     Default (ADR-0004: never walk 400 raw trees on every refresh): only the first level of each raw
@@ -254,6 +259,8 @@ def raw_changes(record: Path, roots: dict[str, str], deep: bool = False) -> dict
                 seen.add(entry.name)
                 was = top[rid].get(entry.name)
                 if was is None:
+                    if entry.is_dir() and covered_roots and os.path.normcase(os.path.normpath(entry.path)).rstrip("\\/") in covered_roots:
+                        continue
                     if entry.is_file() or _has_real_files(Path(entry.path)):
                         added += 1
                 elif was >= 0 and entry.is_file() and entry.stat().st_size != was:
@@ -442,13 +449,15 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     if not links_known:
         issues = [i for i in issues if i != "无异常"] + ["断链未体检（老库没有发布回执，可用 --deep-links 检查）"]
     records = screen_records(vault, release)
+    rec_roots = [(Path(rec), record_roots(Path(rec))) for rec in records]
     raw_roots: list[str] = []
+    for _, roots in rec_roots:
+        raw_roots += [r for r in roots.values() if r not in raw_roots]
+    covered_roots = {os.path.normcase(os.path.normpath(r)).rstrip("\\/") for r in raw_roots}
     change: dict[str, Any] = {"added": 0, "changed": 0, "missing": 0, "depth": raw_check}
     change_known = False
-    for rec in records:
-        roots = record_roots(Path(rec))
-        raw_roots += [r for r in roots.values() if r not in raw_roots]
-        diff = raw_changes(Path(rec), roots, deep=raw_check == "deep") if raw_check in ("top", "deep") else None
+    for rec_path, roots in rec_roots:
+        diff = raw_changes(rec_path, roots, deep=raw_check == "deep", covered_roots=covered_roots) if raw_check in ("top", "deep") else None
         if diff is not None:
             change_known = True
             for k in ("added", "changed", "missing"):
