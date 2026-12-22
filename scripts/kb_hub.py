@@ -1311,7 +1311,7 @@ def intake_feedback(index_path: Path, sources: list[Path], apply: bool = False) 
             continue
         schema = str(data.get("schema") or "")
         pid = str(data.get("projectId") or data.get("project_id") or "").strip().upper()
-        if schema.startswith("customer-review-feedback") or (pid and "answers" in data):
+        if schema.startswith(("customer-review-feedback", "customer-feedback.")) or (pid and "answers" in data):
             row = by_pid.get(pid)
             if not row or not row.get("vault"):
                 plan.append({"file": str(fpath), "kind": "customer_feedback", "project_id": pid, "status": "unmatched",
@@ -1319,7 +1319,7 @@ def intake_feedback(index_path: Path, sources: list[Path], apply: bool = False) 
                 continue
             dest = Path(row["vault"]) / FEEDBACK / fpath.name
             plan.append({"file": str(fpath), "kind": "customer_feedback", "project_id": pid, "dest": str(dest), "status": "ready"})
-        elif schema.startswith("internal-review-feedback") or (pid and any(k in data for k in ("decisions", "approve_docs", "keep_blocks"))):
+        elif schema.startswith(("internal-review-feedback", "governance-decisions.")) or (pid and any(k in data for k in ("decisions", "approve_docs", "keep_blocks"))):
             row = by_pid.get(pid)
             if not row or not row.get("vault"):
                 plan.append({"file": str(fpath), "kind": "internal_decisions", "project_id": pid, "status": "unmatched",
