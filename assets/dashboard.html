@@ -42,23 +42,34 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .grow .bar span:last-child{border-radius:0 4px 4px 0}
 .grow .bar span:only-child{border-radius:4px}
 .grow .c{color:var(--muted);text-align:right}
-.tiers{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
-@media (max-width:960px){.tiers{grid-template-columns:1fr}}
+.tiers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+@media (max-width:960px){.tiers{grid-template-columns:minmax(0,1fr)}}
+.tier{min-width:0}
 .tier .hint{color:var(--muted);font-size:12px;margin:-4px 0 8px}
 .tier li .cmd{display:flex;gap:6px;margin-top:6px}
-.tier li .cmd code{flex:1;background:var(--card);border-radius:6px;padding:3px 6px;font-size:11px;word-break:break-all;color:var(--text)}
-.tier li .cmd button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:11px}
-.lv{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin-right:4px;background:var(--card);color:var(--muted)}
+.tier li .cmd code{flex:1;min-width:0;background:var(--card);border-radius:6px;padding:3px 6px;font-size:11px;word-break:break-all;color:var(--text)}
+.tier li .cmd button{flex-shrink:0;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 6px;cursor:pointer;font-size:11px}
+.lv{display:inline-block;flex-shrink:0;font-size:11px;border-radius:4px;padding:0 5px;margin-right:4px;background:var(--card);color:var(--muted)}
 .t4 li{background:var(--accent-soft)}
 .tier h3{font-size:13px;margin:0 0 8px;display:flex;align-items:center;gap:6px}
 .tier h3 .pile-cnt{color:var(--muted);font-weight:500}
 .tier h3 .pile-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px;font-weight:500}
 .tier h3 .pile-copy:hover{border-color:var(--accent);color:var(--accent)}
-.tier ul{list-style:none;margin:0;padding:0;max-height:460px;overflow:auto}
-.tier li{padding:8px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
-.tier li:hover{outline:1px solid var(--accent)}
+.tier ul{list-style:none;margin:0;padding:0;max-height:460px;overflow-y:auto;overflow-x:hidden}
+.tier li{padding:7px 10px;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px;min-width:0;border:1px solid transparent}
+.tier li:hover{border-color:var(--accent)}
 .tier li b{font-weight:600}.tier li div{color:var(--muted);font-size:12px}
 .tier li.notified{opacity:.72}
+.card-sum{display:flex;align-items:center;gap:6px;min-width:0}
+.card-sum .c-title{font-weight:600;color:var(--text);white-space:nowrap;flex-shrink:0}
+.card-sum .c-why{flex:1;min-width:0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-sum .c-arrow{color:var(--muted);font-size:11px;margin-left:4px;flex-shrink:0;transition:transform .15s}
+.tier li.expanded .card-sum .c-arrow{transform:rotate(90deg)}
+.card-body{display:none;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.tier li.expanded .card-body{display:block}
+.intake-tip{margin:2px 0 8px;font-size:12px;color:var(--muted)}
+.intake-tip summary{cursor:pointer;user-select:none;color:var(--accent)}
+.intake-tip p{margin:4px 0 0;line-height:1.5}
 .sub-hd{font-size:11px;font-weight:600;color:var(--muted);margin:8px 0 4px;padding-bottom:2px;border-bottom:1px dashed var(--line);display:flex;align-items:center;gap:6px}
 .sub-hd:first-child{margin-top:0}
 .sub-hd .sub-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:5px;padding:1px 6px;cursor:pointer;font-size:10px;font-weight:500}
@@ -80,15 +91,26 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .filters select{max-width:200px}
 .filters .count{color:var(--muted);font-size:12px;margin-left:auto}
 .filters button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit}
-.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
-table{width:100%;border-collapse:collapse;background:var(--card)}
-th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.table-wrap{max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);position:relative}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card)}
+th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 tbody tr:last-child td{border-bottom:0}
-th{font-size:12px;color:var(--muted);font-weight:600;background:var(--grey-soft);cursor:pointer;user-select:none}
+thead th{position:sticky;top:0;z-index:3;font-size:12px;color:var(--muted);font-weight:600;background:var(--grey-soft);cursor:pointer;user-select:none}
 th.num,td.num{text-align:right}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--accent-soft)}
-td.name{white-space:normal;min-width:150px;max-width:240px}
+tbody tr{cursor:pointer}tbody tr:hover td{background:var(--accent-soft)}
+th.sticky-1,td.sticky-1{position:sticky;left:0;width:96px;min-width:96px;max-width:96px;z-index:2;background:var(--card)}
+th.sticky-2,td.sticky-2{position:sticky;left:96px;min-width:150px;max-width:220px;z-index:2;background:var(--card);box-shadow:2px 0 6px -2px rgba(16,24,40,.14)}
+thead th.sticky-1,thead th.sticky-2{z-index:4;background:var(--grey-soft)}
+tbody tr:hover td.sticky-1,tbody tr:hover td.sticky-2{background:var(--accent-soft)}
+td.name{white-space:normal;min-width:150px;max-width:220px}
 td.name .sub-ind{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-badges{display:inline-flex;gap:4px;align-items:center}
+.pb{display:inline-block;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;background:var(--grey-soft);color:var(--muted)}
+.pb.on-cus{background:var(--accent-soft);color:var(--accent)}
+.pb.on-mat{background:var(--yellow-soft);color:var(--orange)}
+.pb.on-anm{background:var(--red-soft);color:var(--red)}
+.overview-merged{margin-bottom:14px}
+.overview-merged .ov-groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px 18px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 .cur-warn{color:var(--orange);font-weight:600}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%}
 .dot.red{background:var(--red)}.dot.yellow{background:var(--yellow)}.dot.green{background:var(--green)}.dot.grey{background:var(--grey)}
@@ -125,9 +147,11 @@ td.name .sub-ind{color:var(--muted);font-size:12px;margin-top:2px;white-space:no
 <main>
   <div id="warn"></div>
   <section class="kpis" id="kpis"></section>
-  <section class="grid2">
-    <div class="panel"><h2>主状态分布</h2><div class="stack" id="stack"></div><div class="legend" id="legend"></div></div>
-    <div class="panel"><h2>各组概况 <small>按主状态</small></h2><div id="groups"></div></div>
+  <section class="panel overview-merged">
+    <h2>总览分布 <small>主状态与各组概况</small></h2>
+    <div class="stack" id="stack"></div>
+    <div class="legend" id="legend"></div>
+    <div class="ov-groups" id="groups"></div>
   </section>
   <section id="todoWrap" class="panel" style="margin-bottom:16px">
     <h2>分堆 <small>一个项目可以同时在几堆里；点项目看详情</small><button id="exportFu" title="把在网页里新点的「已通知」保存回 _治理总览/followups.json">导出 followups.json</button></h2>
@@ -398,9 +422,12 @@ function renderPileCard(x, k, fuMap) {
       internalBtn = `<button class="fu-btn" data-copy="${esc(cmd)}">复制生成指令</button>`;
     }
   }
-  const fuRow = (fuBadge || fuBtn || dingBtn || internalBtn) ? `<div class="fu-row">${fuBadge}${internalBtn}${dingBtn}${fuBtn}</div>` : '';
-  return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
-    (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
+  const detailBtn = `<button class="fu-btn" data-open-detail="1">看详情</button>`;
+  const fuRow = `<div class="fu-row">${fuBadge}${internalBtn}${dingBtn}${fuBtn}${detailBtn}</div>`;
+  const cmdsHtml = (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('');
+  return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}">`
+    + `<div class="card-sum"><span class="lv">${LV[x.tier]}</span><span class="c-title">${esc(x.id)} ${esc(x.short)}</span><span class="c-why">${esc(x.why)}</span><span class="c-arrow">▸</span></div>`
+    + `<div class="card-body"><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${cmdsHtml}</div></li>`;
 }
 function drawPiles() {
   if (!DATA.piles) { $('todoWrap').style.display = 'none'; return; }
@@ -457,7 +484,7 @@ function drawPiles() {
       .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
     if (!subItems.length) continue;
     const intakeTip = sk === 'internal_todo'
-      ? '<div class="hint" style="margin:2px 0 8px">提示：多个项目导出的 <code>governance-decisions.json</code> 可放进同一文件夹，用 <code>kb_hub.py intake --apply</code> 按项目号分发，再在各项目执行 <code>governance_state.py collect</code>。</div>'
+      ? '<details class="intake-tip"><summary>如何批量分发导出的 governance-decisions.json？</summary><p>多个项目导出的 <code>governance-decisions.json</code> 可放进同一文件夹，用 <code>kb_hub.py intake --apply</code> 按项目号自动分发，再在各项目执行 <code>governance_state.py collect</code>。</p></details>'
       : '';
     codexGroups.push(
       `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
@@ -543,7 +570,10 @@ $('tiers').onclick = e => {
     draw();
     return;
   }
-  const li = e.target.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key));
+  const ob = e.target.closest('button[data-open-detail]');
+  if (ob) { e.stopPropagation(); const li = ob.closest('li'); if (li) open(rows.find(r => r.group+'|'+r.id+'|'+r.short === li.dataset.key)); return; }
+  const li = e.target.closest('li');
+  if (li) { li.classList.toggle('expanded'); }
 };
 if ($('exportFu')) $('exportFu').onclick = () => {
   const blob = new Blob([JSON.stringify(mergedFollowups(), null, 2) + '\n'], {type: 'application/json'});
@@ -573,9 +603,8 @@ function shortCuration(r) {
 }
 
 const COLS = [
-  ['light','',r => `<span class="dot ${r.light}" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>`],
-  ['id','项目号',r => esc(r.id || '—')],
-  ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name'],
+  ['id','项目号',r => `<span class="dot ${r.light}" style="margin-right:6px" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>${esc(r.id || '—')}`, 'sticky-1'],
+  ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name sticky-2'],
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
@@ -586,20 +615,13 @@ const COLS = [
     const tag = status === '回传已处理' && r.cus ? 'c1' : (CONFIRM_TAG[status] || 'c0');
     return `<span class="tag ${tag}">${esc(confirmationLabel(r, status))}</span>`;
   }],
-  ['pending','待办 问客户/源资料/异常',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}">${r.cus}/${r.mat}/${r.anm}</span>`,'num'],
+  ['pending','待办',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span class="p-badges" title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}"><span class="pb ${r.cus?'on-cus':''}">问${r.cus}</span><span class="pb ${r.mat?'on-mat':''}">源${r.mat}</span><span class="pb ${r.anm?'on-anm':''}">异${r.anm}</span></span>`],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
-  ['unread','没看图页',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.unread ? r.unread : '<span class="zero">0</span>','num'],
-  ['articles','文章数',r => {
-    if (r.status==='未建库') return '<span class="zero">—</span>';
-    const extra = [r.articles_in_progress ? `进行中 ${r.articles_in_progress} 篇` : '', r.articles_excluded ? `已撤回/作废 ${r.articles_excluded} 篇` : ''].filter(Boolean);
-    const tip = extra.length ? ` title="有效 ${r.articles} 篇（另有 ${extra.join(' · ')}，不计入有效产出）"` : '';
-    return r.articles ? `<span${tip}>${r.articles}</span>` : `<span class="zero"${tip}>0</span>`;
-  },'num'],
   ['published','最近发布',r => esc(r.published || '—')],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
 const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : r[k];
-$('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c==='num'?'num':''}">${t}</th>`).join('');
+$('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c||''}">${t}</th>`).join('');
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
 function draw() {
@@ -652,6 +674,7 @@ function open(r) {
       <div>原始资料</div><div>${!r.raw_change ? (r.status.startsWith('已发布') ? '没有初筛清单，比不了' : '—') : (r.raw_change.added || r.raw_change.changed || r.raw_change.missing) ? `新增 ${r.raw_change.added} · 改动 ${r.raw_change.changed} · 少了 ${r.raw_change.missing}` : '和初筛时一样'}${r.raw_change && r.raw_change.depth === 'top' ? '（只比了第一层）' : ''}${r.raw_by_name ? '（按客户名对上的）' : ''}</div>
       ${r.build_note ? `<div>批量建库</div><div>${esc(r.build_note)}</div>` : ''}
       <div>待办</div><div>${r.status==='未建库' ? '—' : `待客户补充 ${r.cus} · 源资料处理 ${r.mat} · 事实异常 ${r.anm}`}</div>
+      ${r.status!=='未建库' ? `<div>没看图页</div><div>${r.unread || 0} 页</div>` : ''}
       ${r.cus ? `<div>客户问题</div><div>${[[r.cus_awaiting,'等客户答'],[r.cus_verify,'客户答了待核对'],[r.cus_unsent,'还没发给客户']].filter(([n])=>n).map(([n,t])=>`${t} ${n}`).join(' · ') || `未关闭 ${r.cus}`}</div>` : ''}
       <div>文章</div><div>${r.articles} 篇${(r.articles_in_progress || r.articles_excluded) ? '（' + [[r.articles_in_progress,'进行中'],[r.articles_excluded,'已撤回/作废']].filter(([n])=>n).map(([n,t])=>`${t} ${n} 篇`).join(' · ') + '）' : ''}</div>
     </div>
