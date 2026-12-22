@@ -368,11 +368,12 @@ def _parse_iso_dt(text: str) -> datetime | None:
 def _internal_page_meta(internal_dir: Path, internal_pages: list[str], vault_build_id: str, published_at: str) -> dict[str, str]:
     if not internal_pages or not internal_dir.is_dir():
         return {"state": "missing", "file": "", "path": "", "generated_at": "", "build_id": ""}
-    # Pick newest HTML file by mtime
+    # Prefer the standard 待审决策页.html when present; otherwise pick newest HTML file by mtime.
     candidates = [internal_dir / name for name in internal_pages if (internal_dir / name).is_file()]
     if not candidates:
         return {"state": "missing", "file": "", "path": "", "generated_at": "", "build_id": ""}
-    latest = max(candidates, key=lambda p: p.stat().st_mtime)
+    preferred = next((p for p in candidates if p.name == "待审决策页.html"), None)
+    latest = preferred or max(candidates, key=lambda p: p.stat().st_mtime)
     gen_at = ""
     page_bid = ""
     try:
@@ -552,7 +553,8 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
             light = "🟡 待关注"
     track, pages, replies = confirm_track(vault, records)
     internal_dir = vault / INTERNAL_FEEDBACK
-    internal_pages = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
+    all_internal = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
+    internal_pages = ["待审决策页.html"] if "待审决策页.html" in all_internal else all_internal
     vault_build_id = str(summary.get("build_id") or compile_receipt.get("build_id") or "")
     internal_meta = _internal_page_meta(internal_dir, internal_pages, vault_build_id, published)
     pending_rev = _pending_review_info(vault, summary if fresh else {})
