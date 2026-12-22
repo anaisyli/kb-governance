@@ -349,6 +349,87 @@ class HubTests(unittest.TestCase):
         self.assertIn("--check", cmd_chk)
         self.assertNotIn("--dry-run", cmd_chk)
 
+    def test_group_out_priority_cli_over_config_over_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out"
+            cfg_rel = {"compile_scripts": str(COMPILE), "groups": [{"name": "一组"}], "raw_roots": [], "group_out": "各组看板"}
+            res_rel = kb_hub.scan(cfg_rel, out, raw_check="off")
+            self.assertEqual(res_rel["group_out"], str(out / "各组看板"))
+            self.assertTrue((out / "各组看板" / "一组看板.html").exists())
+            self.assertFalse((out / "一组看板.html").exists())
+
+            abs_dir = root / "abs_groups"
+            cfg_abs = {**cfg_rel, "group_out": str(abs_dir)}
+            res_abs = kb_hub.scan(cfg_abs, out, raw_check="off")
+            self.assertEqual(res_abs["group_out"], str(abs_dir))
+            self.assertTrue((abs_dir / "一组看板.html").exists())
+
+            cli_dir = root / "cli_groups"
+            res_cli = kb_hub.scan(cfg_abs, out, group_out=cli_dir, raw_check="off")
+            self.assertEqual(res_cli["group_out"], str(cli_dir))
+            self.assertTrue((cli_dir / "一组看板.html").exists())
+
+    def test_intake_deduplicates_by_sha_across_different_filenames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vaults" / "P-012_测试知识库"
+            (vault / kb_hub.INTERNAL_FEEDBACK).mkdir(parents=True)
+            idx = root / "hub-index.json"
+            idx.write_text(json.dumps({"rows": [{"id": "P-012", "short": "测试", "vault": str(vault)}]}), encoding="utf-8")
+            payload = json.dumps({"schema": "governance-decisions.v1", "projectId": "P-012", "decisions": []}, ensure_ascii=False)
+            inbox = root / "inbox"
+            inbox.mkdir()
+            f1 = inbox / "a.json"
+            f2 = inbox / "renamed_copy.json"
+            f1.write_text(payload, encoding="utf-8")
+            f2.write_text(payload, encoding="utf-8")
+            r1 = kb_hub.intake_feedback(idx, [f1], apply=True)
+            self.assertEqual(r1["items"][0]["status"], "copied")
+            r2 = kb_hub.intake_feedback(idx, [f2], apply=True)
+            self.assertEqual(r2["items"][0]["status"], "already_exists")
+            self.assertEqual(len(list((vault / kb_hub.INTERNAL_FEEDBACK).glob("*.json"))), 1)
+
+    def test_internal_todo_group_states_fresh_missing_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Fresh internal page (matching buildId)
+            v_fresh = root / "一组" / "P-012_甲知识库"
+            (v_fresh / kb_hub.INTERNAL_FEEDBACK).mkdir(parents=True)
+            (v_fresh / kb_hub.INTERNAL_FEEDBACK / "P-012-内部决策页.html").write_text(
+                '{"generatedAt":"2026-12-22 14:00","buildId":"b-new"}', encoding="utf-8"
+            )
+            m_fresh = kb_hub._internal_page_meta(v_fresh / kb_hub.INTERNAL_FEEDBACK, ["P-012-内部决策页.html"], "b-new", "2026-12-22 14:00")
+            self.assertEqual(m_fresh["state"], "fresh")
+
+            # 2) Stale internal page (older buildId)
+            m_stale = kb_hub._internal_page_meta(v_fresh / kb_hub.INTERNAL_FEEDBACK, ["P-012-内部决策页.html"], "b-newer", "2026-12-22 15:00")
+            self.assertEqual(m_stale["state"], "stale")
+
+            # 3) Missing internal page
+            m_miss = kb_hub._internal_page_meta(root / "none", [], "b-1", "2026-12-22 14:00")
+            self.assertEqual(m_miss["state"], "missing")
+
+            # 4) triage emits internal_todo cards for all 3 states
+            rows = [
+                {**kb_hub.blank_row("甲", "一组", ""), "id": "P-012", "status": "已发布·完整版", "mat": 2, "anm": 1,
+                 "pending_review": {"d": 1, "t3": 0, "reference": 0, "total": 1}, "internal_page_state": "fresh",
+                 "internal_page_path": str(v_fresh / kb_hub.INTERNAL_FEEDBACK / "P-012-内部决策页.html")},
+                {**kb_hub.blank_row("乙", "一组", ""), "id": "P-018", "status": "已发布·极速版", "mat": 1, "anm": 0,
+                 "pending_review": {"d": 0, "t3": 2, "reference": 0, "total": 2}, "internal_page_state": "missing",
+                 "internal_page_path": ""},
+                {**kb_hub.blank_row("丙", "一组", ""), "id": "P-019", "status": "已发布·完整版", "mat": 0, "anm": 3,
+                 "pending_review": {"d": 0, "t3": 0, "reference": 0, "total": 0}, "internal_page_state": "stale",
+                 "internal_page_path": "old.html"},
+            ]
+            piles = kb_hub.triage(rows, r"C:\s")
+            it_cards = {c["id"]: c for c in piles["specialist"] if c.get("sub") == "internal_todo"}
+            self.assertEqual(set(it_cards.keys()), {"P-012", "P-018", "P-019"})
+            self.assertIn("MAT 2 · ANM 1 · 待审 1", it_cards["P-012"]["why"])
+            self.assertIn("决策页最新", it_cards["P-012"]["why"])
+            self.assertIn("尚未生成决策页", it_cards["P-018"]["why"])
+            self.assertIn("决策页已过期", it_cards["P-019"]["why"])
+
 
 if __name__ == "__main__":
     unittest.main()

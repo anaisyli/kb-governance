@@ -56,9 +56,10 @@ Copy-Item hub-config.example.json hub-config.local.json
 cd <你的kb-governance目录>
 python scripts\kb_hub.py scan `
   --config hub-config.local.json `
-  --out "\\<共享服务器>\<共享目录>\_治理总览" `
-  --group-out "\\<共享服务器>\<共享目录>\_治理总览\各组看板"
+  --out "\\<共享服务器>\<共享目录>\_治理总览"
 ```
+
+> 若配置中设置了 `"group_out": "各组看板"`（相对路径基于 `--out`，也可填绝对路径），各组看板会自动写入对应子目录，无需每次传 `--group-out`。
 
 ### 2. 只在本机预览
 
@@ -73,7 +74,7 @@ python scripts\kb_hub.py scan --config hub-config.local.json --out _preview
 |---|---|
 | `--config <路径>` | 必填，治理扫描配置文件（参考 `hub-config.example.json`） |
 | `--out <目录>` | 必填，输出 `总看板.html` 与 `hub-index.json` 的目录 |
-| `--group-out <目录>` | 可选，各组看板输出目录（默认与 `--out` 相同） |
+| `--group-out <目录>` | 可选，各组看板输出目录（优先级：命令行 `--group-out` > 配置 `group_out` > `--out`；配置填相对路径时基于 `--out` 解析） |
 | `--deep-links` | 逐页实时检查所有原件/Wiki 断链（网络盘上每库约 15–60 秒；默认直接读发布回执或 `kb-summary.json`） |
 | `--deep-raw-check` | 逐个文件比对原始资料与 `初筛清单.csv` 的增删改（慢，按需使用） |
 | `--no-raw-check` | 跳过原始资料变动比对 |
@@ -109,7 +110,7 @@ python scripts\kb_hub.py scan --config hub-config.local.json --out _preview
 |---|---|
 | **系统自动修** | 存在断链、断链未体检、缺少检索索引、官网抓取超期；附可直接复制给 AI 执行的命令（兼容 cmd / PowerShell 5.1 / PowerShell 7，默认先预演） |
 | **优化师跟进** | 只有原始资料尚未建库、建库停下等人处理（batch-kb 的“失败 / 需人处理”）、进度停滞（超 `stall_hours` 未更新）、有问题待问客户但尚未出确认页 |
-| **专员处理** | 原始资料有变动需增量更新、更新停下/停滞、有新客户回传待更新进库、整理未处理段、项目号重复、极速版待补全完整版、负责人未填写、进度卡显示已发布但未纳入扫描范围 |
+| **专员处理** | 含「内部待办（MAT / ANM / 待审）」小组（展示 `MAT x · ANM y · 待审 z`，按内部决策页状态自动切换「打开内部决策页（复制路径） / 复制生成指令 / 复制更新指令」，支持多项目 `governance-decisions.json` 用 `kb_hub.py intake --apply` 按 SHA 去重集中分发）；以及原始资料有变动需增量更新、更新停下/停滞、有新客户回传待更新进库、整理未处理段、项目号重复、极速版待补全完整版、负责人未填写、进度卡显示已发布但未纳入扫描范围 |
 | **等待客户反馈** | 确认页已出且仍有待客户确认（CUS）问题，等待客户回复 |
 
 ---

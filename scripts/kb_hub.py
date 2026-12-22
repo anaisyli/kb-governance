@@ -355,6 +355,87 @@ def website_text(info: dict[str, str]) -> str:
     return m.group(0) if m else raw
 
 
+def _parse_iso_dt(text: str) -> datetime | None:
+    s = str(text or "").strip().replace("T", " ")
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%Y%m%d-%H%M%S"):
+        try:
+            return datetime.strptime(s[:len(fmt) + 2], fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _internal_page_meta(internal_dir: Path, internal_pages: list[str], vault_build_id: str, published_at: str) -> dict[str, str]:
+    if not internal_pages or not internal_dir.is_dir():
+        return {"state": "missing", "file": "", "path": "", "generated_at": "", "build_id": ""}
+    # Pick newest HTML file by mtime
+    candidates = [internal_dir / name for name in internal_pages if (internal_dir / name).is_file()]
+    if not candidates:
+        return {"state": "missing", "file": "", "path": "", "generated_at": "", "build_id": ""}
+    latest = max(candidates, key=lambda p: p.stat().st_mtime)
+    gen_at = ""
+    page_bid = ""
+    try:
+        head_tail = latest.read_text(encoding="utf-8", errors="ignore")
+        m_gen = re.search(r'"generatedAt"\s*:\s*"([^"]+)"', head_tail)
+        if m_gen:
+            gen_at = m_gen.group(1).strip()
+        m_bid = re.search(r'"buildId"\s*:\s*"([^"]*)"', head_tail)
+        if m_bid:
+            page_bid = m_bid.group(1).strip()
+    except OSError:
+        pass
+    if not gen_at:
+        gen_at = datetime.fromtimestamp(latest.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+
+    stale = False
+    if page_bid and vault_build_id and page_bid != vault_build_id:
+        stale = True
+    else:
+        pub_dt = _parse_iso_dt(published_at)
+        gen_dt = _parse_iso_dt(gen_at) or datetime.fromtimestamp(latest.stat().st_mtime)
+        if pub_dt and gen_dt and (pub_dt - gen_dt).total_seconds() > 120:
+            stale = True
+    return {
+        "state": "stale" if stale else "fresh",
+        "file": latest.name,
+        "path": str(latest),
+        "generated_at": gen_at,
+        "build_id": page_bid,
+    }
+
+
+def _pending_review_info(vault: Path, summary: dict[str, Any]) -> dict[str, int]:
+    if isinstance(summary.get("pending_review"), dict) and "total" in summary["pending_review"]:
+        pr = summary["pending_review"]
+        return {
+            "d": int(pr.get("d") or 0),
+            "t3": int(pr.get("t3") or 0),
+            "reference": int(pr.get("reference") or 0),
+            "total": int(pr.get("total") or 0),
+        }
+    statuses = load_json(vault / STATE / "statuses.json", {}) or {}
+    docs_path = vault / STATE / "docs.jsonl"
+    d_cnt = t3_cnt = ref_cnt = 0
+    if isinstance(statuses, dict) and statuses and docs_path.is_file():
+        try:
+            for line in docs_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                doc = json.loads(line)
+                st = statuses.get(doc.get("doc_id") or "") or ""
+                if st == "参考稿" or doc.get("role") == "reference":
+                    ref_cnt += 1
+                elif st == "待审":
+                    if doc.get("tier") == "T3" and not doc.get("d_unapproved"):
+                        t3_cnt += 1
+                    else:
+                        d_cnt += 1
+        except (OSError, ValueError):
+            pass
+    return {"d": d_cnt, "t3": t3_cnt, "reference": ref_cnt, "total": d_cnt + t3_cnt + ref_cnt}
+
+
 def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep_links: bool = False,
                raw_check: str = "top") -> dict[str, Any]:
     m = VAULT_NAME.match(vault.name)
@@ -472,6 +553,9 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     track, pages, replies = confirm_track(vault, records)
     internal_dir = vault / INTERNAL_FEEDBACK
     internal_pages = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
+    vault_build_id = str(summary.get("build_id") or compile_receipt.get("build_id") or "")
+    internal_meta = _internal_page_meta(internal_dir, internal_pages, vault_build_id, published)
+    pending_rev = _pending_review_info(vault, summary if fresh else {})
     cus_info = ledgers.get("CUS") or {}
     if fresh and cus_info.get("pending", 0) and "awaiting_reply" not in cus_info:
         # Older kb-summary.json lacks the CUS stage breakdown: read just the small CUS ledger once.
@@ -533,6 +617,12 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "confirm": "—" if is_skeleton else track,
         "confirm_pages": [] if is_skeleton else pages,
         "internal_pages": [] if is_skeleton else internal_pages,
+        "internal_page_state": "" if is_skeleton else internal_meta["state"],
+        "internal_page_path": "" if is_skeleton else internal_meta["path"],
+        "internal_page_generated": "" if is_skeleton else internal_meta["generated_at"],
+        "internal_page_build_id": "" if is_skeleton else internal_meta["build_id"],
+        "build_id": "" if is_skeleton else vault_build_id,
+        "pending_review": {"d": 0, "t3": 0, "reference": 0, "total": 0} if is_skeleton else pending_rev,
         "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
         "confirm_replies": [] if is_skeleton else replies,
         "cus": cus_info.get("pending", 0),
@@ -1134,8 +1224,29 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
-        spec_rank = {"review": 0, "raw_update": 1, "unbuilt_overdue": 2, "uncited": 3, "upgrade": 4}
+        spec_rank = {"review": 0, "internal_todo": 1, "raw_update": 2, "unbuilt_overdue": 3, "uncited": 4, "upgrade": 5}
         primary_spec_sub = min(spec_subs, key=lambda s: spec_rank.get(s, 9)) if spec_subs else ""
+        # Emit dedicated specialist card for internal_todo when published vault has open MAT/ANM/pending_review
+        if str(r.get("status") or "").startswith("已发布"):
+            mat_n = int(r.get("mat") or 0)
+            anm_n = int(r.get("anm") or 0)
+            pr = r.get("pending_review") or {}
+            pr_total = int(pr.get("total") or 0)
+            if mat_n > 0 or anm_n > 0 or pr_total > 0:
+                ip_state = r.get("internal_page_state") or "missing"
+                state_cn = {"fresh": "决策页最新", "stale": "决策页已过期", "missing": "尚未生成决策页"}.get(ip_state, "尚未生成决策页")
+                piles["specialist"].append({
+                    "id": r["id"], "short": r["short"], "group": r["group"], "owner": r["owner"],
+                    "tier": 1 if ip_state == "stale" else 2,
+                    "sub": "internal_todo",
+                    "why": f"MAT {mat_n} · ANM {anm_n} · 待审 {pr_total}（{state_cn}）",
+                    "cmds": [],
+                    "mat": mat_n, "anm": anm_n, "pending_review": pr_total,
+                    "internal_page_state": ip_state,
+                    "internal_page_path": r.get("internal_page_path") or "",
+                    "internal_page_generated": r.get("internal_page_generated") or "",
+                    "vault": vault,
+                })
         for pile, hits in found.items():
             if not hits:
                 continue
@@ -1212,7 +1323,13 @@ def write_atomic(path: Path, text: str) -> None:
 
 def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Path | None = None,
          raw_check: str = "top") -> dict[str, Any]:
-    group_out = group_out or out
+    if group_out is None:
+        cfg_group_out = str(cfg.get("group_out") or "").strip()
+        if cfg_group_out:
+            p = Path(cfg_group_out)
+            group_out = p if p.is_absolute() else (out / p)
+        else:
+            group_out = out
     kb_status, check_links = import_kb_status(Path(cfg["compile_scripts"]))
     month = datetime.now().strftime("%Y-%m")
     rows, errors = [], []
@@ -1362,13 +1479,22 @@ def intake_feedback(index_path: Path, sources: list[Path], apply: bool = False) 
                 applied += 1
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
+            s_sha = hashlib.sha256(src.read_bytes()).hexdigest()
+            dup_existing = next(
+                (p for p in sorted(dest.parent.glob("*.json"))
+                 if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == s_sha),
+                None,
+            )
+            if dup_existing is not None:
+                item["dest"] = str(dup_existing)
+                item["status"] = "already_exists"
+                continue
             if dest.is_file():
-                s_sha = hashlib.sha256(src.read_bytes()).hexdigest()
-                d_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
-                if s_sha == d_sha:
+                dest = dest.with_stem(f"{dest.stem}-{s_sha[:6]}")
+                if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == s_sha:
+                    item["dest"] = str(dest)
                     item["status"] = "already_exists"
                     continue
-                dest = dest.with_stem(f"{dest.stem}-{s_sha[:6]}")
                 item["dest"] = str(dest)
             shutil.copy2(src, dest)
             item["status"] = "copied"
@@ -1383,7 +1509,7 @@ def main() -> int:
     s = sub.add_parser("scan", help="Scan read-only and write the dashboards")
     s.add_argument("--config", required=True, help="hub-config.json")
     s.add_argument("--out", required=True, help="Folder for the dashboards")
-    s.add_argument("--group-out", help="Folder for the group boards (default: --out)")
+    s.add_argument("--group-out", help="Folder for the group boards (default: config group_out or --out)")
     s.add_argument("--deep-links", action="store_true", help="Check every link live (slow over SMB)")
     raw = s.add_mutually_exclusive_group()
     raw.add_argument("--no-raw-check", action="store_true", help="Skip comparing raw folders with 初筛清单.csv")

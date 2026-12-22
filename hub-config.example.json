@@ -3,6 +3,7 @@
   "compile_scripts": "<本机Skills目录>\\compile-enterprise-knowledge\\scripts",
   "stall_hours": 24,
   "share_root": "\\\\<共享服务器>\\<共享目录>",
+  "group_out": "各组看板",
   "groups": [
     {"name": "一组"},
     {"name": "二组"},

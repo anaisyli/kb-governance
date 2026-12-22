@@ -77,14 +77,19 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
 .filters input,.filters select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
 .filters input{min-width:220px}
+.filters select{max-width:200px}
 .filters .count{color:var(--muted);font-size:12px;margin-left:auto}
 .filters button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+table{width:100%;border-collapse:collapse;background:var(--card)}
 th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
 th{font-size:12px;color:var(--muted);font-weight:600;background:var(--grey-soft);cursor:pointer;user-select:none}
 th.num,td.num{text-align:right}
 tbody tr{cursor:pointer}tbody tr:hover{background:var(--accent-soft)}
-td.name{white-space:normal;min-width:140px}
+td.name{white-space:normal;min-width:150px;max-width:240px}
+td.name .sub-ind{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cur-warn{color:var(--orange);font-weight:600}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%}
 .dot.red{background:var(--red)}.dot.yellow{background:var(--yellow)}.dot.green{background:var(--green)}.dot.grey{background:var(--grey)}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px}
@@ -132,7 +137,6 @@ td.name{white-space:normal;min-width:140px}
     <div class="filters">
       <input id="q" placeholder="搜索项目号 / 客户名 / 行业 / 负责人 / 文件夹名">
       <select id="fGroup"><option value="">全部组</option></select>
-      <select id="fIndustry"><option value="">全部行业</option></select>
       <select id="fOwner"><option value="">全部负责人</option></select>
       <select id="fStatus"><option value="">全部主状态</option></select>
       <select id="fConfirm"><option value="">全部确认状态</option></select>
@@ -140,10 +144,12 @@ td.name{white-space:normal;min-width:140px}
       <button id="reset">清空筛选</button>
       <span class="count" id="count"></span>
     </div>
-    <table>
-      <thead><tr id="head"></tr></thead>
-      <tbody id="body"></tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr id="head"></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
   </section>
   <p class="note">这个看板只读：它不会改动任何知识库或原始资料。数据截至上方的“刷新时间”，由知识库专员统一刷新。<br>
   “建库中”“建库中（需人处理）”来自进度卡（建库时自动写），没有进度卡的项目看批量建库报告；进度卡超过一天没更新显示“进度停滞”。<br>
@@ -221,6 +227,7 @@ const OPT_SUBS = [
 ];
 const SPEC_SUBS = [
   ['review','回传 / 复核 / 异常处理','复制给 Codex'],
+  ['internal_todo','内部待办（MAT / ANM / 待审）','复制给 Codex'],
   ['uncited','补齐未引用有效原文','复制给 Codex'],
   ['raw_update','原始资料更新','复制给 Codex'],
   ['unbuilt_overdue','超 7 天未建库（转专员）','复制给 Codex'],
@@ -344,6 +351,7 @@ function subPrompt(k, sk, list) {
     stuck: 'batch-kb 和 compile-enterprise-knowledge',
     confirm: 'customer-confirmation-webpage 和 compile-enterprise-knowledge',
     review: 'compile-enterprise-knowledge 和 customer-confirmation-webpage',
+    internal_todo: 'compile-enterprise-knowledge 和 customer-confirmation-webpage',
     uncited: 'compile-enterprise-knowledge',
     raw_update: 'compile-enterprise-knowledge',
     upgrade: 'compile-enterprise-knowledge',
@@ -352,6 +360,7 @@ function subPrompt(k, sk, list) {
     stuck: '只处理「建库卡住」这几项：停滞或需人处理的先读批量建库报告或进度卡说明卡点，等我确认后再继续。',
     confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出页但待复核的先按 customer-confirmation-webpage 逐题复核；已复核的核对路径方便我发给优化师。',
     review: '只处理「回传 / 复核 / 异常处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
+    internal_todo: '只处理「内部待办（MAT / ANM / 待审）」这几项：逐个项目先自动消化能处理的 MAT/ANM 与待审资料，剩余仍需人工拍板的调用 governance_state.py review --webpage-json 与 customer-confirmation-webpage --mode internal 生成或更新内部决策页，最后逐项汇报各项目剩余数量与内部决策页路径。',
     uncited: '只处理「补齐未引用有效原文」这几项：逐个打开各项目知识库的 05_数据与审核/20_知识库覆盖与缺口/，核对未引用有效原文清单——有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。先汇总补引清单等我确认后再落盘发布。',
     raw_update: '只处理「原始资料更新」这几项：对比各项目原始资料目录与初筛清单的新增/改动文件，先列出增量更新方案（必要时先跑 --deep-raw-check 核对子目录），等我确认后再增量更新知识库并发布。',
     upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
@@ -374,7 +383,22 @@ function renderPileCard(x, k, fuMap) {
   const dingBtn = (k === 'optimizer' && x.sub === 'confirm' && isConfirmReady(x))
     ? `<button class="fu-btn" data-copy="${esc(confirmDingTalkText([x]))}">复制发给${esc(x.owner && x.owner !== '未填写' ? x.owner : '优化师')}</button>`
     : '';
-  const fuRow = (fuBadge || fuBtn || dingBtn) ? `<div class="fu-row">${fuBadge}${dingBtn}${fuBtn}</div>` : '';
+  let internalBtn = '';
+  if (k === 'specialist' && x.sub === 'internal_todo') {
+    const ipState = x.internal_page_state || 'missing';
+    const label = (x.id ? x.id + ' ' : '') + x.short;
+    const vaultPath = x.vault || '';
+    if (ipState === 'fresh' && x.internal_page_path) {
+      internalBtn = `<button class="fu-btn" data-copy="${esc(x.internal_page_path)}" title="复制内部决策页完整路径，粘贴到浏览器或 Win+R 打开">打开内部决策页（复制路径）</button>`;
+    } else if (ipState === 'stale') {
+      const cmd = `请使用 compile-enterprise-knowledge 和 customer-confirmation-webpage Skill，为项目 ${label}（知识库：${vaultPath}）先自动消化内部待办，再重新生成最新内部决策页覆盖过期版本，并汇报页面路径。`;
+      internalBtn = `<button class="fu-btn" data-copy="${esc(cmd)}">复制更新指令</button>`;
+    } else {
+      const cmd = `请使用 compile-enterprise-knowledge 和 customer-confirmation-webpage Skill，为项目 ${label}（知识库：${vaultPath}）先自动消化内部待办，剩余待办生成内部决策页放到 内部决策/ 目录，并汇报页面路径。`;
+      internalBtn = `<button class="fu-btn" data-copy="${esc(cmd)}">复制生成指令</button>`;
+    }
+  }
+  const fuRow = (fuBadge || fuBtn || dingBtn || internalBtn) ? `<div class="fu-row">${fuBadge}${internalBtn}${dingBtn}${fuBtn}</div>` : '';
   return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}"><b><span class="lv">${LV[x.tier]}</span>${esc(x.id)} ${esc(x.short)}</b><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${
     (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('')}</li>`;
 }
@@ -432,9 +456,12 @@ function drawPiles() {
     const subItems = livePiles.specialist.filter(x => (x.sub || 'review') === sk)
       .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
     if (!subItems.length) continue;
+    const intakeTip = sk === 'internal_todo'
+      ? '<div class="hint" style="margin:2px 0 8px">提示：多个项目导出的 <code>governance-decisions.json</code> 可放进同一文件夹，用 <code>kb_hub.py intake --apply</code> 按项目号分发，再在各项目执行 <code>governance_state.py collect</code>。</div>'
+      : '';
     codexGroups.push(
       `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
-      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></div>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></div>${intakeTip}`
       + subItems.map(x => renderPileCard(x, 'specialist', fuMap)).join('')
     );
   }
@@ -525,18 +552,34 @@ if ($('exportFu')) $('exportFu').onclick = () => {
 };
 
 const fill = (id, vals) => $(id).insertAdjacentHTML('beforeend', vals.map(v => `<option>${esc(v)}</option>`).join(''));
-fill('fGroup', groupNames); fill('fIndustry', [...new Set(rows.map(r => r.industry).filter(Boolean))].sort()); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
+fill('fGroup', groupNames); fill('fOwner', [...new Set(rows.map(r => r.owner))].sort()); fill('fStatus', STATUS); fill('fConfirm', CONFIRM);
 if (!isAll) $('fGroup').style.display = 'none';
+
+function shortCuration(r) {
+  if (r.status === '未建库' || !r.curation_state) return '<span class="zero">—</span>';
+  if (!r.light_version) return `<span class="zero" title="${esc(r.curation_state)}">旧版</span>`;
+  const parts = [];
+  if (r.finalize_ok === false) parts.push('<span class="cur-warn">收尾失败</span>');
+  const sc = r.section_counts || {};
+  const todo = Number(sc['待整理'] || 0);
+  const miss = Number(sc['缺'] || 0);
+  if (todo > 0) parts.push(`<span class="cur-warn">待整理${todo}</span>`);
+  if (Object.keys(sc).length) parts.push(`缺${miss}`);
+  const st = r.self_test || {};
+  if (Number(st.sections || 0) > 0) parts.push(`${Math.floor(Number(st.found || 0) * 100 / Number(st.sections))}%`);
+  if (Number(r.dictionary_pending || 0) > 0) parts.push(`<span class="cur-warn">补词典${Number(r.dictionary_pending)}</span>`);
+  const label = parts.length ? `新版 · ${parts.join(' · ')}` : '新版';
+  return `<span title="${esc(r.curation_state)}">${label}</span>`;
+}
 
 const COLS = [
   ['light','',r => `<span class="dot ${r.light}" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>`],
   ['id','项目号',r => esc(r.id || '—')],
-  ['short','客户',r => esc(r.short), 'name'],
-  ['industry','行业',r => r.industry ? esc(r.industry) : '<span class="zero">—</span>'],
+  ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name'],
   ...(isAll ? [['group','组',r => esc(r.group)]] : []),
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
-  ['curation_state','整理状态',r => (r.status==='未建库' || !r.curation_state) ? '<span class="zero">—</span>' : esc(r.curation_state)],
+  ['curation_state','整理状态',r => shortCuration(r)],
   ['confirm','客户确认',r => {
     const status = confirmationStatus(r);
     if (status === '—') return '<span class="zero">—</span>';
@@ -560,16 +603,16 @@ $('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c==='nu
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
 function draw() {
-  const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, ind = $('fIndustry').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
-  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!ind || r.industry===ind) && (!o || r.owner===o) && (!s || r.status===s) && (!c || confirmationStatus(r)===c) && (!l || r.light===l)
+  const q = $('q').value.trim().toLowerCase(), g = $('fGroup').value, o = $('fOwner').value, s = $('fStatus').value, c = $('fConfirm').value, l = $('fLight').value;
+  const list = rows.filter(r => (!quick || quick(r)) && (!g || r.group===g) && (!o || r.owner===o) && (!s || r.status===s) && (!c || confirmationStatus(r)===c) && (!l || r.light===l)
     && (!q || [r.id,r.company,r.short,r.industry,r.curation_state,r.owner,r.raw,r.vault].join(' ').toLowerCase().includes(q)))
     .sort((a,b) => { const x = val(a,sortKey), y = val(b,sortKey); return (x > y ? 1 : x < y ? -1 : 0) * sortDir || String(a.id).localeCompare(String(b.id)); });
   $('body').innerHTML = list.map((r,i) => `<tr data-i="${rows.indexOf(r)}">${COLS.map(([k,,f,c]) => `<td class="${c||''}">${f(r)}</td>`).join('')}</tr>`).join('')
     || `<tr><td colspan="${COLS.length}" class="empty" style="text-align:center;padding:30px">没有符合条件的项目</td></tr>`;
   $('count').textContent = `显示 ${list.length} / ${rows.length} 个项目` + (quick ? '（已按卡片筛选）' : '');
 }
-['q','fGroup','fIndustry','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).addEventListener('input', draw));
-$('reset').onclick = () => { ['q','fGroup','fIndustry','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).value=''); quick = null; draw(); };
+['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).addEventListener('input', draw));
+$('reset').onclick = () => { ['q','fGroup','fOwner','fStatus','fConfirm','fLight'].forEach(id => $(id).value=''); quick = null; draw(); };
 $('body').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (tr) open(rows[+tr.dataset.i]); };
 
 function copy(text, btn) {
@@ -597,9 +640,11 @@ function open(r) {
     <h2>${esc(r.id ? r.id + ' ' : '')}${esc(r.short)}</h2>
     <div class="sub">${esc(r.company)}</div>
     <div class="kv">
+      ${r.industry ? `<div>行业</div><div>${esc(r.industry)}</div>` : ''}
       <div>组</div><div>${esc(r.group)}</div>
       <div>负责人</div><div>${esc(r.owner)}</div>
       <div>主状态</div><div>${esc(r.status)}</div>
+      ${r.curation_state ? `<div>整理状态</div><div>${esc(r.curation_state)}</div>` : ''}
       <div>客户确认</div><div>${esc(confirmationLabel(r, confirmationStatus(r)))}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
       <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
       <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>
