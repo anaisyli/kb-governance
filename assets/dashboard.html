@@ -273,16 +273,33 @@ function fuKey(x) { return x.id || x.short; }
 function findRow(x) {
   return rows.find(r => (x.id && r.id === x.id) || (r.group === x.group && r.short === x.short)) || null;
 }
+function unsentConfirmPages(r) {
+  const all = (r && r.confirm_pages) || [];
+  if (!all.length) return [];
+  const fuMap = mergedFollowups();
+  const fu = fuMap[fuKey(r)] || fuMap[r.short];
+  if (fu && Array.isArray(fu.pages) && fu.pages.length) {
+    const rest = all.filter(p => !fu.pages.includes(p));
+    if (rest.length) return rest;
+  }
+  return all;
+}
 function isConfirmReady(x) {
   const r = findRow(x);
-  return Boolean(r && r.confirm === '已出页' && r.confirm_review === '已复核' && (r.confirm_pages || []).length);
+  if (!r || r.confirm !== '已出页') return false;
+  const pages = unsentConfirmPages(r);
+  if (!pages.length) return false;
+  const rev = r.confirm_page_reviews || {};
+  if (Object.keys(rev).length) return pages.every(p => rev[p] === '已复核');
+  return r.confirm_review === '已复核';
 }
 function confirmPageInfo(r) {
-  if (!r || !(r.confirm_pages || []).length) return {folder: '', files: []};
+  const files = unsentConfirmPages(r);
+  if (!files.length) return {folder: '', files: []};
   const base = (r.vault || '').replace(/[\\/]+$/, '');
   const sep = base.includes('/') && !base.includes('\\') ? '/' : '\\';
   const folder = base ? `${base}${sep}05_数据与审核${sep}10_确认网页与反馈${sep}交付客户` : '';
-  return {folder, files: r.confirm_pages};
+  return {folder, files};
 }
 function confirmDingTalkForOwner(owner, group, items, withHeader) {
   const name = owner && owner !== '未填写' ? owner : '同学';
@@ -294,7 +311,7 @@ function confirmDingTalkForOwner(owner, group, items, withHeader) {
     '3. 如果客户暂时没确认，对应这几处待核实内容在知识库里会保留标记、不会被引用，知识库其他部分正常使用不受影响。',
   ].join('\n');
   const clientMsg = items.length === 1
-    ? `【可直接复制发给客户的微信话术】\n您好，请用电脑下载并双击打开刚发给您的《${items[0].x.short}-客户确认页.html》文件（用电脑浏览器打开查看截图和填写最方便）。页面列出了需要您确认的产品资料，并附有原始证据和标亮位置。请逐项选择；需要修改时请填写正确型号、参数和单位；暂时无法确认的项目可以标记“稍后确认/还需内部确认”。全部完成后点击“导出反馈”，把下载好的文件直接发回给我就行，无需另行查找原文件页码。谢谢！`
+    ? `【可直接复制发给客户的微信话术】\n您好，请用电脑下载并双击打开刚发给您的《${items[0].info.files.length === 1 ? items[0].info.files[0] : `${items[0].x.short}-客户确认页.html`}》文件（用电脑浏览器打开查看截图和填写最方便）。页面列出了需要您确认的产品资料，并附有原始证据和标亮位置。请逐项选择；需要修改时请填写正确型号、参数和单位；暂时无法确认的项目可以标记“稍后确认/还需内部确认”。全部完成后点击“导出反馈”，把下载好的文件直接发回给我就行，无需另行查找原文件页码。谢谢！`
     : '【可直接复制发给客户的微信话术（发对应项目时把《项目名》替换一下即可）】\n您好，请用电脑下载并双击打开刚发给您的《项目名-客户确认页.html》文件（用电脑浏览器打开查看截图和填写最方便）。页面列出了需要您确认的产品资料，并附有原始证据和标亮位置。请逐项选择；需要修改时请填写正确型号、参数和单位；暂时无法确认的项目可以标记“稍后确认/还需内部确认”。全部完成后点击“导出反馈”，把下载好的文件直接发回给我就行，无需另行查找原文件页码。谢谢！';
   const fmtItem = ({x, info}) => {
     const lines = [];

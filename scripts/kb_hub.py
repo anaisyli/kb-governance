@@ -124,16 +124,25 @@ def _project_reply_files(records: list[str] | None) -> list[Path]:
     return sorted(found, key=lambda p: p.name)
 
 
-def review_status(vault: Path, pages: list[str]) -> str:
-    if not pages:
-        return ""
+def page_review_states(vault: Path, pages: list[str]) -> dict[str, str]:
+    states: dict[str, str] = {}
     for page in pages:
         try:
             with (vault / FEEDBACK / page).open("rb") as stream:
-                if b'<meta name="customer-review" content="verified">' not in stream.read(2048):
-                    return "待复核"
+                states[page] = "已复核" if b'<meta name="customer-review" content="verified">' in stream.read(2048) else "待复核"
         except OSError:
-            return "无法核验"
+            states[page] = "无法核验"
+    return states
+
+
+def review_status(vault: Path, pages: list[str]) -> str:
+    if not pages:
+        return ""
+    states = list(page_review_states(vault, pages).values())
+    if "无法核验" in states:
+        return "无法核验"
+    if "待复核" in states:
+        return "待复核"
     return "已复核"
 
 
@@ -626,6 +635,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "build_id": "" if is_skeleton else vault_build_id,
         "pending_review": {"d": 0, "t3": 0, "reference": 0, "total": 0} if is_skeleton else pending_rev,
         "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
+        "confirm_page_reviews": page_review_states(vault, pages) if (not is_skeleton and track == "已出页") else {},
         "confirm_replies": [] if is_skeleton else replies,
         "cus": cus_info.get("pending", 0),
         "cus_awaiting": cus_info.get("awaiting_reply", 0),
@@ -1214,15 +1224,24 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["confirm"] != "未出页":  # a page exists; once handed off to the optimizer, track under client wait
+                    new_pages = [p for p in (r.get("confirm_pages") or []) if not fu_pages or p not in set(fu_pages)]
+                    page_reviews = r.get("confirm_page_reviews") or {}
+                    if new_pages and page_reviews:
+                        unsent_review = (
+                            "无法核验" if any(page_reviews.get(p) == "无法核验" for p in new_pages)
+                            else "待复核" if any(page_reviews.get(p) == "待复核" for p in new_pages)
+                            else "已复核"
+                        )
+                    else:
+                        unsent_review = r.get("confirm_review") or ""
                     if fu_covers_unsent:
                         at_md = (fu.get("at") or "")[5:] or "近期"
                         found["client"].append((2, f"已交优化师（{at_md}），{cus_unsent} 个问题等客户回复", ""))
                         client_handoff = True
-                    elif r.get("confirm_review") in {"待复核", "无法核验"}:
+                    elif unsent_review in {"待复核", "无法核验"}:
                         found["specialist"].append((1, f"已生成页面，{cus_unsent} 个待发事项需先复核题目及原件", ""))
                         spec_subs.append("review")
                     else:
-                        new_pages = [p for p in (r.get("confirm_pages") or []) if not fu or p not in set(fu.get("pages") or [])]
                         suffix = f"（{new_pages[-1]}）" if fu and len(new_pages) == 1 else ""
                         found["optimizer"].append((2, f"确认页已出{suffix}（{cus_unsent} 个问题），待发给优化师", ""))
                         opt_subs.append("confirm")
