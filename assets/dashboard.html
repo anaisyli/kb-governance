@@ -328,8 +328,10 @@ function confirmDingTalkText(list) {
 }
 function fuCoversRow(fu, row) {
   if (!fu) return false;
-  if (!Array.isArray(fu.pages) || !fu.pages.length) return true;
   const cur = (row && row.confirm_pages) || [];
+  if (!Array.isArray(fu.pages) || !fu.pages.length) {
+    return !(row && row.cus_awaiting > 0 && row.cus_unsent > 0 && cur.length > 1);
+  }
   return cur.every(p => fu.pages.includes(p));
 }
 function confirmationStatus(row) {

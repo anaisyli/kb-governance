@@ -1189,10 +1189,13 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     cus_unsent += cus_legacy
             replied = r["confirm"] == DONE_REPLY  # the client already answered once; merge all leftovers
             fu = fu_map.get(r["id"] or r["short"])
-            fu_covers_unsent = bool(fu) and (
-                not fu.get("pages")
-                or set(r.get("confirm_pages") or []) <= set(fu.get("pages") or [])
-            )
+            fu_pages = fu.get("pages") if fu else None
+            if fu_pages:
+                fu_covers_unsent = set(r.get("confirm_pages") or []) <= set(fu_pages)
+            else:
+                # Legacy followup without `pages`: do not swallow a newly added second batch when
+                # an earlier batch is already awaiting_reply and a new unsent batch exists.
+                fu_covers_unsent = bool(fu) and not (cus_awaiting > 0 and cus_unsent > 0 and len(r.get("confirm_pages") or []) > 1)
             if (replied and (cus_verify + cus_awaiting)) or cus_verify:
                 leftover = cus_verify + (cus_awaiting if replied else 0)
                 if fu_covers_unsent:
