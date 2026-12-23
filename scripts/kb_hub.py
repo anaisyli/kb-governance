@@ -1189,9 +1189,13 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     cus_unsent += cus_legacy
             replied = r["confirm"] == DONE_REPLY  # the client already answered once; merge all leftovers
             fu = fu_map.get(r["id"] or r["short"])
+            fu_covers_unsent = bool(fu) and (
+                not fu.get("pages")
+                or set(r.get("confirm_pages") or []) <= set(fu.get("pages") or [])
+            )
             if (replied and (cus_verify + cus_awaiting)) or cus_verify:
                 leftover = cus_verify + (cus_awaiting if replied else 0)
-                if fu:
+                if fu_covers_unsent:
                     at_md = (fu.get("at") or "")[5:] or "近期"
                     found["client"].append((2, f"已交优化师（{at_md}），{leftover} 个追问等客户回复", ""))
                     client_handoff = True
@@ -1207,7 +1211,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["confirm"] != "未出页":  # a page exists; once handed off to the optimizer, track under client wait
-                    if fu:
+                    if fu_covers_unsent:
                         at_md = (fu.get("at") or "")[5:] or "近期"
                         found["client"].append((2, f"已交优化师（{at_md}），{cus_unsent} 个问题等客户回复", ""))
                         client_handoff = True
@@ -1215,7 +1219,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                         found["specialist"].append((1, f"已生成页面，{cus_unsent} 个待发事项需先复核题目及原件", ""))
                         spec_subs.append("review")
                     else:
-                        found["optimizer"].append((2, f"确认页已出（{cus_unsent} 个问题），待发给优化师", ""))
+                        new_pages = [p for p in (r.get("confirm_pages") or []) if not fu or p not in set(fu.get("pages") or [])]
+                        suffix = f"（{new_pages[-1]}）" if fu and len(new_pages) == 1 else ""
+                        found["optimizer"].append((2, f"确认页已出{suffix}（{cus_unsent} 个问题），待发给优化师", ""))
                         opt_subs.append("confirm")
                         opt_handoff_cus = cus_unsent
                 elif r["mode"] == "极速版":
@@ -1284,19 +1290,22 @@ def triage(rows: list[dict[str, Any]], scripts: str,
 FOLLOWUPS_FILE = "followups.json"
 
 
-def load_followups(out: Path) -> dict[str, dict[str, str]]:
-    """Specialist's lightweight handoff log (<out>/followups.json): {id_or_short: {at, to, note}}."""
+def load_followups(out: Path) -> dict[str, dict[str, Any]]:
+    """Specialist's lightweight handoff log (<out>/followups.json): {id_or_short: {at, to, note, pages?}}."""
     raw = load_json(out / FOLLOWUPS_FILE, {})
     if not isinstance(raw, dict):
         return {}
-    clean: dict[str, dict[str, str]] = {}
+    clean: dict[str, dict[str, Any]] = {}
     for k, v in raw.items():
         if isinstance(v, dict) and str(k).strip():
-            clean[str(k).strip()] = {
+            entry: dict[str, Any] = {
                 "at": str(v.get("at") or ""),
                 "to": str(v.get("to") or ""),
                 "note": str(v.get("note") or ""),
             }
+            if isinstance(v.get("pages"), list):
+                entry["pages"] = [str(p) for p in v["pages"] if str(p).strip()]
+            clean[str(k).strip()] = entry
     return clean
 
 

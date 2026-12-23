@@ -326,12 +326,21 @@ function confirmDingTalkText(list) {
   const multi = blocks.length > 1;
   return blocks.map(b => confirmDingTalkForOwner(b.owner, b.group, b.items, multi)).join('\n\n---\n\n');
 }
+function fuCoversRow(fu, row) {
+  if (!fu) return false;
+  if (!Array.isArray(fu.pages) || !fu.pages.length) return true;
+  const cur = (row && row.confirm_pages) || [];
+  return cur.every(p => fu.pages.includes(p));
+}
 function confirmationStatus(row) {
   if (row.confirm !== '已出页') return row.confirm;
   const followups = mergedFollowups();
-  return (row.cus_awaiting > 0 || followups[fuKey(row)] || followups[row.short]) ? '已交给优化师' : '已出页';
+  const fu = followups[fuKey(row)] || followups[row.short];
+  if (row.cus_awaiting > 0 && row.cus_unsent > 0 && !fuCoversRow(fu, row)) return '部分已发';
+  return (row.cus_awaiting > 0 || fuCoversRow(fu, row)) ? '已交给优化师' : '已出页';
 }
 function confirmationLabel(row, status) {
+  if (status === '部分已发') return `部分已发（待发 ${row.cus_unsent}）`;
   if (status === '回传已处理' && row.cus) return '部分已答（剩 ' + row.cus + '）';
   if (status === '已出页' && row.confirm_review && row.confirm_review !== '已复核') return status + ' · ' + row.confirm_review;
   return status;
@@ -441,7 +450,7 @@ function drawPiles() {
   };
   for (const x of (DATA.piles.optimizer || [])) {
     const fu = fuMap[fuKey(x)];
-    if (x.handoff_cus && fu) {
+    if (x.handoff_cus && fuCoversRow(fu, findRow(x))) {
       const md = (fu.at || '').slice(5) || '今日';
       livePiles.client.push({...x, sub: 'handoff', why: `已交优化师（${md}），${x.handoff_cus} 个问题等客户回复`});
     } else {
@@ -450,7 +459,7 @@ function drawPiles() {
   }
   for (const x of (DATA.piles.specialist || [])) {
     const fu = fuMap[fuKey(x)];
-    if (x.handoff_cus && fu) {
+    if (x.handoff_cus && fuCoversRow(fu, findRow(x))) {
       const md = (fu.at || '').slice(5) || '今日';
       livePiles.client.push({...x, tier: 2, sub: 'handoff', handoff_kind: 'followup', why: `已交优化师（${md}），${x.handoff_cus} 个追问等客户回复`});
     } else {
@@ -459,7 +468,7 @@ function drawPiles() {
   }
   for (const x of (DATA.piles.client || [])) {
     const fu = fuMap[fuKey(x)];
-    if (x.sub === 'handoff' && !fu) {
+    if (x.sub === 'handoff' && !fuCoversRow(fu, findRow(x))) {
       const m = String(x.why || '').match(/(\d+)\s*个/);
       const n = m ? +m[1] : 0;
       if (x.handoff_kind === 'followup') {
@@ -563,8 +572,9 @@ $('tiers').onclick = e => {
   if (fb) {
     e.stopPropagation();
     const key = fb.dataset.fu, fuMap = mergedFollowups();
-    if (fuMap[key]) { localFu[key] = null; }
-    else { localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note: '在看板标记已通知'}; }
+    const row = rows.find(r => fuKey(r) === key);
+    if (fuCoversRow(fuMap[key], row)) { localFu[key] = null; }
+    else { localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note: '在看板标记已通知', pages: [...((row && row.confirm_pages) || [])]}; }
     try { localStorage.setItem(FU_STORAGE, JSON.stringify(localFu)); } catch (_e) {}
     drawPiles();
     draw();
