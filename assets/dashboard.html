@@ -645,11 +645,18 @@ const COLS = [
     return `<span class="tag ${tag}">${esc(confirmationLabel(r, status))}</span>`;
   }],
   ['pending','待办',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span class="p-badges" title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}"><span class="pb ${r.cus?'on-cus':''}">问${r.cus}</span><span class="pb ${r.mat?'on-mat':''}">源${r.mat}</span><span class="pb ${r.anm?'on-anm':''}">异${r.anm}</span></span>`],
+  ['articles','文章',r => {
+    if (r.status==='未建库') return '<span class="zero">—</span>';
+    const done = Number(r.articles || 0), wip = Number(r.articles_in_progress || 0);
+    if (!done && !wip) return '<span class="zero">0</span>';
+    const tip = `已写有效文章 ${done} 篇` + (wip ? `，写作中 ${wip} 篇` : '');
+    return `<span title="${tip}"><b>${done}</b>${wip ? `<span class="zero">+${wip}</span>` : ''}</span>`;
+  },'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
   ['published','最近发布',r => esc(r.published || '—')],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
-const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : r[k];
+const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='articles' ? Number(r.articles || 0) : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : r[k];
 $('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c||''}">${t}</th>`).join('');
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
