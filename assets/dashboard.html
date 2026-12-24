@@ -19,7 +19,7 @@ header{background:var(--card);border-bottom:1px solid var(--line);padding:16px 2
 header h1{font-size:18px;margin:0}
 .scope{background:var(--accent-soft);color:var(--accent);padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
 .meta{color:var(--muted);font-size:12px;margin-left:auto}
-main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
+main{padding:20px 20px 40px;max-width:1600px;margin:0 auto}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);cursor:pointer}
 .kpi:hover{border-color:var(--accent)}
@@ -77,6 +77,18 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .opt-fold{margin-top:8px;font-size:12px;color:var(--muted)}
 .opt-fold summary{cursor:pointer;padding:4px 0;user-select:none}
 .opt-fold ul{max-height:180px;margin-top:4px}
+.pool-folds{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.pool-fold{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
+.pool-fold summary{display:flex;align-items:center;gap:6px;padding:7px 0;cursor:pointer;user-select:none;font-size:12px;font-weight:600;color:var(--text);list-style:none}
+.pool-fold summary::-webkit-details-marker{display:none}
+.pool-fold summary .pf-arrow{color:var(--muted);font-size:11px;transition:transform .15s;flex-shrink:0}
+.pool-fold[open] summary .pf-arrow{transform:rotate(90deg)}
+.pool-fold summary .pf-cnt{color:var(--muted);font-weight:500}
+.pool-fold summary .sub-copy{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:5px;padding:1px 7px;cursor:pointer;font-size:11px;font-weight:500}
+.pool-fold summary .sub-copy:hover{border-color:var(--accent);color:var(--accent)}
+.pool-fold ul{max-height:240px;margin:2px 0 8px}
+.pool-fold.human-fold{background:var(--card);border-style:dashed}
+.round-badge{display:inline-block;flex-shrink:0;font-size:10px;padding:0 5px;border-radius:4px;background:var(--accent);color:#fff;font-weight:500}
 .fu-row{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
 .fu-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:500}
 .fu-tag.stale{background:var(--orange-soft);color:var(--orange)}
@@ -91,21 +103,18 @@ main{padding:20px 28px 40px;max-width:1440px;margin:0 auto}
 .filters select{max-width:200px}
 .filters .count{color:var(--muted);font-size:12px;margin-left:auto}
 .filters button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit}
-.table-wrap{max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);position:relative}
-table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card)}
-th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.table-wrap{max-height:70vh;overflow-y:auto;overflow-x:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);position:relative}
+@media (max-width:1180px){.table-wrap{overflow-x:auto}}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);font-size:13px}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 tbody tr:last-child td{border-bottom:0}
 thead th{position:sticky;top:0;z-index:3;font-size:12px;color:var(--muted);font-weight:600;background:var(--grey-soft);cursor:pointer;user-select:none}
 th.num,td.num{text-align:right}
 tbody tr{cursor:pointer}tbody tr:hover td{background:var(--accent-soft)}
-th.sticky-1,td.sticky-1{position:sticky;left:0;width:96px;min-width:96px;max-width:96px;z-index:2;background:var(--card)}
-th.sticky-2,td.sticky-2{position:sticky;left:96px;min-width:150px;max-width:220px;z-index:2;background:var(--card);box-shadow:2px 0 6px -2px rgba(16,24,40,.14)}
-thead th.sticky-1,thead th.sticky-2{z-index:4;background:var(--grey-soft)}
-tbody tr:hover td.sticky-1,tbody tr:hover td.sticky-2{background:var(--accent-soft)}
-td.name{white-space:normal;min-width:150px;max-width:220px}
-td.name .sub-ind{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-badges{display:inline-flex;gap:4px;align-items:center}
-.pb{display:inline-block;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;background:var(--grey-soft);color:var(--muted)}
+td.name{white-space:normal;min-width:110px;max-width:170px}
+td.name .sub-ind{color:var(--muted);font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-badges{display:inline-flex;gap:3px;align-items:center}
+.pb{display:inline-block;padding:1px 4px;border-radius:5px;font-size:11px;font-weight:600;background:var(--grey-soft);color:var(--muted)}
 .pb.on-cus{background:var(--accent-soft);color:var(--accent)}
 .pb.on-mat{background:var(--yellow-soft);color:var(--orange)}
 .pb.on-anm{background:var(--red-soft);color:var(--red)}
@@ -119,7 +128,7 @@ td.name .sub-ind{color:var(--muted);font-size:12px;margin-top:2px;white-space:no
 .tag.s3{background:var(--green-soft);color:var(--green-part);border:1px dashed var(--green-part)}
 .tag.s4{background:var(--red-soft);color:var(--red)}.tag.s5{background:var(--accent-soft);color:var(--accent)}
 .tag.s6{background:var(--teal-soft);color:var(--teal)}.tag.s7{background:var(--orange-soft);color:var(--orange)}
-.tag.c0{background:var(--grey-soft);color:var(--muted)}.tag.c1{background:var(--accent-soft);color:var(--accent)}.tag.c2{background:var(--red-soft);color:var(--red)}.tag.c3{background:var(--green-soft);color:var(--green)}
+.tag.c0{background:var(--grey-soft);color:var(--muted)}.tag.c1{background:var(--accent-soft);color:var(--accent)}.tag.c2{background:var(--red-soft);color:var(--red)}.tag.c3{background:var(--green-soft);color:var(--green)}.tag.c4{background:var(--orange-soft);color:var(--orange)}
 .zero{color:var(--grey)}
 .drawer{position:fixed;top:0;right:0;height:100%;width:min(520px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);transform:translateX(100%);transition:transform .2s;z-index:10;overflow:auto;padding:20px 22px}
 .drawer.open{transform:none}
@@ -188,8 +197,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const STATUS = [...(DATA.rows.some(r=>r.status==='待核实') ? ['待核实'] : []),'未建库','建库中','建库中（需人处理）','进度停滞','已发布（未纳入扫描）','已发布·极速版','已发布·完整版（部分核对）','已发布·完整版'];
 const STATUS_COLOR = {'待核实':'var(--yellow)','未建库':'var(--grey)','建库中':'var(--accent)','进度停滞':'var(--yellow)','建库中（需人处理）':'var(--orange)','已发布（未纳入扫描）':'var(--muted)','已发布·极速版':'var(--yellow)','已发布·完整版（部分核对）':'var(--green-part)','已发布·完整版':'var(--green)'};
 const STATUS_TAG = {'待核实':'s1','未建库':'s0','建库中':'s5','进度停滞':'s1','建库中（需人处理）':'s7','已发布（未纳入扫描）':'s0','已发布·极速版':'s1','已发布·完整版（部分核对）':'s3','已发布·完整版':'s2'};
-const CONFIRM = ['未出页','无需出页','已出页','已交给优化师','有新回传待更新','回传已处理'];
-const CONFIRM_TAG = {'未出页':'c0','无需出页':'c3','已出页':'c1','已交给优化师':'c1','有新回传待更新':'c2','回传已处理':'c3'};
+const CONFIRM = ['未出页','无需出页','已出页','已交给优化师','有新回传待更新','已回传·剩题待处理','已回传·二轮等回复','已回传·已结清'];
+const CONFIRM_TAG = {'未出页':'c0','无需出页':'c3','已出页':'c1','部分已发':'c1','已交给优化师':'c1','有新回传待更新':'c2','已回传·剩题待处理':'c4','已回传·二轮等回复':'c1','已回传·已结清':'c3','回传已处理':'c3'};
 const rows = DATA.rows;
 const isAll = DATA.scope === '全部';
 let sortKey = 'light', sortDir = 1, quick = null;
@@ -347,22 +356,41 @@ function confirmDingTalkText(list) {
 function fuCoversRow(fu, row) {
   if (!fu) return false;
   const cur = (row && row.confirm_pages) || [];
+  if (row && row.confirm === '回传已处理') {
+    const isRound2 = cur.length > 1 || /追问|二轮/.test(fu.note || '');
+    const fuAt = String(fu.at || '').slice(0, 10);
+    const lastReply = String(row.confirm_last_reply || '').slice(0, 10);
+    const afterReply = Boolean(lastReply && fuAt && fuAt > lastReply);
+    if (Array.isArray(fu.pages) && fu.pages.length) {
+      return cur.every(p => fu.pages.includes(p)) && (isRound2 || afterReply);
+    }
+    if (lastReply || cur.length === 1) return isRound2 || afterReply;
+    return true;
+  }
   if (!Array.isArray(fu.pages) || !fu.pages.length) {
     return !(row && row.cus_awaiting > 0 && row.cus_unsent > 0 && cur.length > 1);
   }
   return cur.every(p => fu.pages.includes(p));
 }
 function confirmationStatus(row) {
-  if (row.confirm !== '已出页') return row.confirm;
   const followups = mergedFollowups();
   const fu = followups[fuKey(row)] || followups[row.short];
+  if (row.confirm === '回传已处理') {
+    if (!row.cus) return '已回传·已结清';
+    if (fuCoversRow(fu, row) || (row.cus_awaiting > 0 && (row.confirm_pages || []).length > 1)) return '已回传·二轮等回复';
+    return '已回传·剩题待处理';
+  }
+  if (row.confirm !== '已出页') return row.confirm;
   if (row.cus_awaiting > 0 && row.cus_unsent > 0 && !fuCoversRow(fu, row)) return '部分已发';
   return (row.cus_awaiting > 0 || fuCoversRow(fu, row)) ? '已交给优化师' : '已出页';
 }
-function confirmationLabel(row, status) {
-  if (status === '部分已发') return `部分已发（待发 ${row.cus_unsent}）`;
-  if (status === '回传已处理' && row.cus) return '部分已答（剩 ' + row.cus + '）';
-  if (status === '已出页' && row.confirm_review && row.confirm_review !== '已复核') return status + ' · ' + row.confirm_review;
+function confirmationLabel(row, status, compact) {
+  if (status === '部分已发') return compact ? `部分已发(${row.cus_unsent})` : `部分已发（待发 ${row.cus_unsent}）`;
+  if (status === '已回传·剩题待处理') return compact ? `已回传·剩${row.cus}题` : `已回传·剩 ${row.cus} 题待处理`;
+  if (status === '已回传·二轮等回复') return compact ? `二轮等回复(${row.cus})` : `已回传·二轮等回复 (${row.cus})`;
+  if (status === '已回传·已结清') return compact ? '已回传·结清' : status;
+  if (status === '已交给优化师') return compact ? '已发优化师' : status;
+  if (status === '已出页' && row.confirm_review && row.confirm_review !== '已复核') return status + '·' + row.confirm_review;
   return status;
 }
 function fuAgeDays(at) {
@@ -456,8 +484,9 @@ function renderPileCard(x, k, fuMap) {
   const detailBtn = `<button class="fu-btn" data-open-detail="1">看详情</button>`;
   const fuRow = `<div class="fu-row">${fuBadge}${internalBtn}${dingBtn}${fuBtn}${detailBtn}</div>`;
   const cmdsHtml = (x.cmds||[]).map(cmd => `<div class="cmd"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">复制</button></div>`).join('');
+  const roundBadge = (k === 'client' && x.handoff_kind === 'followup') ? '<span class="round-badge">二轮</span>' : '';
   return `<li class="${((k === 'optimizer' || x.sub === 'unbuilt_overdue') && fu) ? 'notified' : ''}" data-key="${esc(x.group+'|'+x.id+'|'+x.short)}">`
-    + `<div class="card-sum"><span class="lv">${LV[x.tier]}</span><span class="c-title">${esc(x.id)} ${esc(x.short)}</span><span class="c-why">${esc(x.why)}</span><span class="c-arrow">▸</span></div>`
+    + `<div class="card-sum"><span class="lv">${LV[x.tier]}</span>${roundBadge}<span class="c-title">${esc(x.id)} ${esc(x.short)}</span><span class="c-why">${esc(x.why)}</span><span class="c-arrow">▸</span></div>`
     + `<div class="card-body"><div>${esc(x.group)} · ${esc(x.owner)}</div><div>${esc(x.why)}</div>${fuRow}${cmdsHtml}</div></li>`;
 }
 function drawPiles() {
@@ -483,7 +512,7 @@ function drawPiles() {
     const fu = fuMap[fuKey(x)];
     if (x.handoff_cus && fuCoversRow(fu, findRow(x))) {
       const md = (fu.at || '').slice(5) || '今日';
-      livePiles.client.push({...x, tier: 2, sub: 'handoff', handoff_kind: 'followup', why: `已交优化师（${md}），${x.handoff_cus} 个追问等客户回复`});
+      livePiles.client.push({...x, tier: 2, sub: 'handoff', handoff_kind: 'followup', why: `二轮追问已交优化师（${md}），${x.handoff_cus} 个追问等客户回复`});
     } else {
       livePiles.specialist.push(x);
     }
@@ -494,7 +523,7 @@ function drawPiles() {
       const m = String(x.why || '').match(/(\d+)\s*个/);
       const n = m ? +m[1] : 0;
       if (x.handoff_kind === 'followup') {
-        livePiles.specialist.push({...x, tier: 1, handoff_cus: n || 1, why: `客户回传后还剩 ${n || 1} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页`});
+        livePiles.specialist.push({...x, tier: 1, sub: 'review', handoff_cus: n || 1, why: `客户回传后还剩 ${n || 1} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页`});
       } else {
         livePiles.optimizer.push({...x, sub: 'confirm', handoff_cus: n || 1, why: n ? `确认页已出（${n} 个问题），待发给优化师` : '确认页已出，待发给优化师'});
       }
@@ -502,94 +531,152 @@ function drawPiles() {
       livePiles.client.push(x);
     }
   }
-  const codexGroups = [];
+
+  // Split optimizer confirm items: unexported/unverified pages go to Codex (left); verified ready-to-send pages stay on People (right).
+  const optConfirmAll = livePiles.optimizer.filter(x => x.sub === 'confirm');
+  const confirmToBuild = optConfirmAll.filter(x => !isConfirmReady(x));
+  const confirmToSend = optConfirmAll.filter(isConfirmReady);
+
+  // Split internal_todo: stale/missing need Codex; fresh pages only need the specialist to open and click.
+  const internalAll = livePiles.specialist.filter(x => x.sub === 'internal_todo');
+  const internalNeedCodex = internalAll.filter(x => (x.internal_page_state || 'missing') !== 'fresh');
+  const internalHuman = internalAll.filter(x => (x.internal_page_state || 'missing') === 'fresh');
+
+  // Left column: high-priority Codex tasks (expanded by default)
+  const codexPrimary = [];
+  let codexPrimaryCnt = 0;
   if (livePiles.auto.length) {
-    codexGroups.push(
-      `<div class="sub-hd"><span>断链 / 缺索引 / 官网超期 (${livePiles.auto.length})</span>`
+    codexPrimaryCnt += livePiles.auto.length;
+    codexPrimary.push(
+      `<div class="sub-hd"><span>断链 / 缺索引 / 官网修补 (${livePiles.auto.length})</span>`
       + `<button class="sub-copy" data-copy="${esc(pilePrompt('auto', livePiles.auto))}">复制给 Codex</button></div>`
       + livePiles.auto.map(x => renderPileCard(x, 'auto', fuMap)).join('')
     );
   }
-  for (const [sk, stitle, sbtn] of SPEC_SUBS) {
+  const primarySpecSubs = [
+    ['review', '回传 / 复核 / 追问处理', '复制给 Codex'],
+    ['raw_update', '原始资料更新', '复制给 Codex'],
+    ['uncited', '补齐未引用有效原文', '复制给 Codex'],
+  ];
+  for (const [sk, stitle, sbtn] of primarySpecSubs) {
     const subItems = livePiles.specialist.filter(x => (x.sub || 'review') === sk)
       .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
     if (!subItems.length) continue;
-    const intakeTip = sk === 'internal_todo'
-      ? '<details class="intake-tip"><summary>如何批量分发导出的 governance-decisions.json？</summary><p>多个项目导出的 <code>governance-decisions.json</code> 可放进同一文件夹，用 <code>kb_hub.py intake --apply</code> 按项目号自动分发，再在各项目执行 <code>governance_state.py collect</code>。</p></details>'
-      : '';
-    codexGroups.push(
+    codexPrimaryCnt += subItems.length;
+    codexPrimary.push(
       `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
-      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></div>${intakeTip}`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></div>`
       + subItems.map(x => renderPileCard(x, 'specialist', fuMap)).join('')
     );
   }
-  const codexTotal = livePiles.auto.length + livePiles.specialist.length;
+  if (confirmToBuild.length) {
+    codexPrimaryCnt += confirmToBuild.length;
+    codexPrimary.push(
+      `<div class="sub-hd"><span>待出 / 待复核客户确认页 (${confirmToBuild.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', 'confirm', confirmToBuild))}">复制出页/复核指令</button></div>`
+      + confirmToBuild.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
+    );
+  }
+  if (internalNeedCodex.length) {
+    codexPrimaryCnt += internalNeedCodex.length;
+    codexPrimary.push(
+      `<div class="sub-hd"><span>内部决策页过期 / 待生成 (${internalNeedCodex.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', 'internal_todo', internalNeedCodex))}">复制给 Codex</button></div>`
+      + internalNeedCodex.map(x => renderPileCard(x, 'specialist', fuMap)).join('')
+    );
+  }
 
-  const peopleGroups = [];
-  const optMain = livePiles.optimizer.filter(x => x.sub !== 'express_note');
-  const optExpress = livePiles.optimizer.filter(x => x.sub === 'express_note');
-  for (const [sk, stitle, sbtn] of OPT_SUBS) {
-    const subItems = optMain.filter(x => (x.sub || 'unbuilt') === sk)
+  // Left column: low-priority / backlog pools (collapsed by default, with one-click copy on summary)
+  const codexFolds = [];
+  let codexFoldCnt = 0;
+  const foldSpecSubs = [
+    ['unbuilt_overdue', '超 7 天未建库（转专员）', '复制建库指令'],
+    ['upgrade', '补全完整版', '复制给 Codex'],
+    ['external', '外部调研（出题 / 勾选 / 抽检 / 重查）', '复制给 Codex'],
+  ];
+  for (const [sk, stitle, sbtn] of foldSpecSubs) {
+    const subItems = livePiles.specialist.filter(x => (x.sub || 'review') === sk)
       .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
     if (!subItems.length) continue;
-    let btnsHtml = `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, subItems))}">${sbtn}</button>`;
-    let ownerBar = '';
-    if (sk === 'confirm') {
-      const ready = subItems.filter(isConfirmReady);
-      const pending = subItems.filter(x => !isConfirmReady(x));
-      const parts = [];
-      if (ready.length) {
-        parts.push(`<button class="sub-copy" data-copy="${esc(confirmDingTalkText(ready))}">复制全部话术 (${ready.length})</button>`);
-        const byOwner = new Map();
-        for (const x of ready) {
-          const r = findRow(x);
-          const owner = (r && r.owner) || x.owner || '未填写';
-          const group = (r && r.group) || x.group || '';
-          const ok = `${group}|${owner}`;
-          if (!byOwner.has(ok)) byOwner.set(ok, {owner, group, list: []});
-          byOwner.get(ok).list.push(x);
-        }
-        ownerBar = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">'
-          + [...byOwner.values()].map(o => {
-              const name = o.owner && o.owner !== '未填写' ? o.owner : '优化师';
-              return `<button class="fu-btn" data-copy="${esc(confirmDingTalkText(o.list))}">发给${esc(name)} (${o.list.length})</button>`;
-            }).join('')
-          + '</div>';
-      }
-      if (pending.length) {
-        parts.push(`<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, pending))}">复制出页/复核指令 (${pending.length})</button>`);
-      }
-      btnsHtml = `<span style="display:flex;gap:4px;flex-wrap:wrap">${parts.join('')}</span>`;
+    codexFoldCnt += subItems.length;
+    codexFolds.push(
+      `<details class="pool-fold"><summary><span class="pf-arrow">▸</span><span>${stitle}</span><span class="pf-cnt">(${subItems.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('specialist', sk, subItems))}">${sbtn}</button></summary>`
+      + `<ul>${subItems.map(x => renderPileCard(x, 'specialist', fuMap)).join('')}</ul></details>`
+    );
+  }
+  if (internalHuman.length) {
+    const intakeTip = '<details class="intake-tip"><summary>如何批量分发导出的 governance-decisions.json？</summary><p>多个项目导出的 <code>governance-decisions.json</code> 可放进同一文件夹，用 <code>kb_hub.py intake --apply</code> 按项目号自动分发，再在各项目执行 <code>governance_state.py collect</code>。</p></details>';
+    codexFolds.push(
+      `<details class="pool-fold human-fold"><summary><span class="pf-arrow">▸</span><span>📝 待专员拍板 · 内部决策页最新</span><span class="pf-cnt">(${internalHuman.length}，直接打开网页)</span></summary>`
+      + `${intakeTip}<ul>${internalHuman.map(x => renderPileCard(x, 'specialist', fuMap)).join('')}</ul></details>`
+    );
+  }
+
+  // Right column: People & Client Confirmation (cleanly segmented by human action)
+  const peopleGroups = [];
+  const optOtherSubs = [
+    ['stuck', '建库卡住', '复制排查指令'],
+    ['unbuilt', '待建库（7 天内）', '复制建库指令'],
+  ];
+  if (confirmToSend.length) {
+    const byOwner = new Map();
+    for (const x of confirmToSend) {
+      const r = findRow(x);
+      const owner = (r && r.owner) || x.owner || '未填写';
+      const group = (r && r.group) || x.group || '';
+      const ok = `${group}|${owner}`;
+      if (!byOwner.has(ok)) byOwner.set(ok, {owner, group, list: []});
+      byOwner.get(ok).list.push(x);
     }
+    const ownerBar = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">'
+      + [...byOwner.values()].map(o => {
+          const name = o.owner && o.owner !== '未填写' ? o.owner : '优化师';
+          return `<button class="fu-btn" data-copy="${esc(confirmDingTalkText(o.list))}">发给${esc(name)} (${o.list.length})</button>`;
+        }).join('')
+      + '</div>';
     peopleGroups.push(
-      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>${btnsHtml}</div>${ownerBar}`
-      + subItems.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
+      `<div class="sub-hd"><span>待发给优化师 · 已复核 (${confirmToSend.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(confirmDingTalkText(confirmToSend))}">复制全部话术</button></div>${ownerBar}`
+      + confirmToSend.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
     );
   }
   if (livePiles.client.length) {
     peopleGroups.push(
-      `<div class="sub-hd"><span>已交给优化师，等客户回传 (${livePiles.client.length})</span>`
+      `<div class="sub-hd"><span>已发优化师，等客户回传 (${livePiles.client.length})</span>`
       + `<button class="sub-copy" data-copy="${esc(pilePrompt('client', livePiles.client))}">复制催办话术</button></div>`
       + livePiles.client.map(x => renderPileCard(x, 'client', fuMap)).join('')
     );
   }
-  const peopleTotal = optMain.length + livePiles.client.length;
+  for (const [sk, stitle, sbtn] of optOtherSubs) {
+    const subItems = livePiles.optimizer.filter(x => x.sub === sk)
+      .sort((a, b) => (fuMap[fuKey(a)] ? 1 : 0) - (fuMap[fuKey(b)] ? 1 : 0));
+    if (!subItems.length) continue;
+    peopleGroups.push(
+      `<div class="sub-hd"><span>${stitle} (${subItems.length})</span>`
+      + `<button class="sub-copy" data-copy="${esc(subPrompt('optimizer', sk, subItems))}">${sbtn}</button></div>`
+      + subItems.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')
+    );
+  }
+  const optExpress = livePiles.optimizer.filter(x => x.sub === 'express_note');
+  const peopleTotal = confirmToSend.length + livePiles.client.length + livePiles.optimizer.filter(x => x.sub === 'stuck' || x.sub === 'unbuilt').length;
   const foldHtml = optExpress.length
     ? `<details class="opt-fold"><summary>极速版备忘（${optExpress.length} 项，极速版暂未出页）</summary><ul>${optExpress.map(x => renderPileCard(x, 'optimizer', fuMap)).join('')}</ul></details>`
     : '';
+  const codexFoldHtml = codexFolds.length ? `<div class="pool-folds">${codexFolds.join('')}</div>` : '';
 
   $('tiers').innerHTML = [
-    `<div class="tier t1"><h3><span>🤖 交给 Codex 批量处理</span><span class="pile-cnt">${codexTotal}</span></h3>`
-      + `<div class="hint">按动作自动归组，空组自动隐藏；点右侧按钮一键复制给 Codex</div>`
-      + `<ul>${codexGroups.join('') || '<div class="empty">当前没有待处理项</div>'}</ul></div>`,
-    `<div class="tier t2"><h3><span>👥 找人跟进（优化师 / 等客户）</span><span class="pile-cnt">${peopleTotal}${optExpress.length ? ` <small>+${optExpress.length} 备忘</small>` : ''}</span></h3>`
-      + `<div class="hint">发确认页、催客户回传、7 天内新资料建库；点「标记已通知」后自动归入等回传</div>`
+    `<div class="tier t1"><h3><span>🤖 交给 Codex 处理</span><span class="pile-cnt">${codexPrimaryCnt}${codexFoldCnt ? ` <small>+${codexFoldCnt} 折叠池</small>` : ''}</span></h3>`
+      + `<div class="hint">默认只展开优先项；外部调研 / 超期未建库 / 待人工拍板收在下方折叠条</div>`
+      + `<ul>${codexPrimary.join('') || '<div class="empty">当前没有优先待处理项</div>'}</ul>${codexFoldHtml}</div>`,
+    `<div class="tier t2"><h3><span>👥 客户确认与跟进</span><span class="pile-cnt">${peopleTotal}${optExpress.length ? ` <small>+${optExpress.length} 备忘</small>` : ''}</span></h3>`
+      + `<div class="hint">只放已复核待发优化师、等客户回传项；已回传剩题的已归左栏处理</div>`
       + `<ul>${peopleGroups.join('') || '<div class="empty">当前没有待跟进项</div>'}</ul>${foldHtml}</div>`,
   ].join('');
 }
 drawPiles();
 $('tiers').onclick = e => {
-  const b = e.target.closest('button[data-copy]'); if (b) { e.stopPropagation(); copy(b.dataset.copy, b); return; }
+  const b = e.target.closest('button[data-copy]'); if (b) { e.stopPropagation(); e.preventDefault(); copy(b.dataset.copy, b); return; }
   const fb = e.target.closest('button[data-fu]');
   if (fb) {
     e.stopPropagation();
@@ -630,7 +717,7 @@ function shortCuration(r) {
   const st = r.self_test || {};
   if (Number(st.sections || 0) > 0) parts.push(`${Math.floor(Number(st.found || 0) * 100 / Number(st.sections))}%`);
   if (Number(r.dictionary_pending || 0) > 0) parts.push(`<span class="cur-warn">补词典${Number(r.dictionary_pending)}</span>`);
-  const label = parts.length ? `新版 · ${parts.join(' · ')}` : '新版';
+  const label = parts.length ? parts.join('·') : '新版';
   return `<span title="${esc(r.curation_state)}">${label}</span>`;
 }
 
@@ -645,23 +732,26 @@ function shortExternal(r) {
   const e = r.external || {};
   if (r.status === '未建库' || !e.stage) return '<span class="zero">—</span>';
   const warn = ['可以做·话题库','可以做·产品线','有新资料','待勾选','要复查'].includes(e.stage);
-  const body = `${esc(e.stage)}${e.pages ? ` · ${e.pages}页` : ''}${e.concentrated ? '' : (e.pages ? '（零星）' : '')}`;
+  const stageShort = String(e.stage).replace(/^可以做·/, '可做·');
+  const body = `${esc(stageShort)}${e.pages ? `·${e.pages}页` : ''}`;
   return `<span class="${warn ? 'cur-warn' : ''}" title="${esc(externalTip(e))}">${body}</span>`;
 }
 
+const SHORT_STATUS = {'已发布·完整版':'完整版','已发布·极速版':'极速版','已发布·完整版（部分核对）':'完整版(部分)','建库中（需人处理）':'需人处理','已发布（未纳入扫描）':'未纳扫'};
 const COLS = [
-  ['id','项目号',r => `<span class="dot ${r.light}" style="margin-right:6px" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>${esc(r.id || '—')}`, 'sticky-1'],
-  ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name sticky-2'],
-  ...(isAll ? [['group','组',r => esc(r.group)]] : []),
+  ['id','项目号',r => `<span class="dot ${r.light}" style="margin-right:5px" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>${esc(r.id || '—')}`],
+  ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name'],
+  ...(isAll ? [['group','组',r => esc(String(r.group || '').replace(/\(测试\)|（测试）/g, ''))]] : []),
   ['owner','负责人',r => esc(r.owner)],
-  ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
+  ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}" title="${esc(r.status)}">${esc(SHORT_STATUS[r.status] || r.status)}</span>`],
   ['curation_state','整理状态',r => shortCuration(r)],
   ['external','外部调研',r => shortExternal(r)],
   ['confirm','客户确认',r => {
     const status = confirmationStatus(r);
     if (status === '—') return '<span class="zero">—</span>';
-    const tag = status === '回传已处理' && r.cus ? 'c1' : (CONFIRM_TAG[status] || 'c0');
-    return `<span class="tag ${tag}">${esc(confirmationLabel(r, status))}</span>`;
+    const tag = CONFIRM_TAG[status] || 'c0';
+    const tip = [confirmationLabel(r, status), r.confirm_applied_count ? `已处理回传 ${r.confirm_applied_count} 份${r.confirm_last_reply ? '（最近 ' + r.confirm_last_reply + '）' : ''}` : ''].filter(Boolean).join(' · ');
+    return `<span class="tag ${tag}" title="${esc(tip)}">${esc(confirmationLabel(r, status, true))}</span>`;
   }],
   ['pending','待办',r => r.status==='未建库' ? '<span class="zero">—</span>' : `<span class="p-badges" title="CUS 待客户补充 ${r.cus} / MAT 源资料处理 ${r.mat} / ANM 事实异常 ${r.anm}"><span class="pb ${r.cus?'on-cus':''}">问${r.cus}</span><span class="pb ${r.mat?'on-mat':''}">源${r.mat}</span><span class="pb ${r.anm?'on-anm':''}">异${r.anm}</span></span>`],
   ['articles','文章',r => {
@@ -672,7 +762,7 @@ const COLS = [
     return `<span title="${tip}"><b>${done}</b>${wip ? `<span class="zero">+${wip}</span>` : ''}</span>`;
   },'num'],
   ['broken','断链',r => r.status==='未建库' ? '<span class="zero">—</span>' : r.broken === null ? '<span class="zero" title="老库没有发布回执，还没体检">未查</span>' : r.broken ? `<b style="color:var(--red)">${r.broken}</b>` : '<span class="zero">0</span>','num'],
-  ['published','最近发布',r => esc(r.published || '—')],
+  ['published','最近发布',r => r.published ? `<span title="${esc(r.published)}">${esc(String(r.published).slice(5))}</span>` : '<span class="zero">—</span>'],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
 const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='articles' ? Number(r.articles || 0) : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : k==='external' ? ((r.external || {}).stage || '') : r[k];
@@ -724,6 +814,7 @@ function open(r) {
       ${r.curation_state ? `<div>整理状态</div><div>${esc(r.curation_state)}</div>` : ''}
       ${r.external && r.external.stage ? `<div>外部调研</div><div>${esc(r.external.stage)}：${esc(externalTip(r.external))}</div>` : ''}
       <div>客户确认</div><div>${esc(confirmationLabel(r, confirmationStatus(r)))}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
+      ${r.confirm_applied_count ? `<div>已处理回传</div><div title="${esc((r.confirm_applied_files || []).join('、'))}">共 ${r.confirm_applied_count} 份${r.confirm_last_reply ? '（最近 ' + esc(r.confirm_last_reply) + '）' : ''}</div>` : ''}
       <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
       <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>
       <div>邮箱资料</div><div>${r.email_pkg ? '有（销售带回的初筛包）' : '没有发现'}</div>

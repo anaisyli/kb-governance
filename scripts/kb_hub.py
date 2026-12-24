@@ -185,6 +185,35 @@ def review_status(vault: Path, pages: list[str]) -> str:
     return "已复核"
 
 
+def confirm_reply_meta(vault: Path) -> dict[str, Any]:
+    """Read 70_构建状态/applied-feedback.jsonl to summarize processed client replies."""
+    applied = vault / STATE / "applied-feedback.jsonl"
+    if not applied.is_file():
+        return {"applied_count": 0, "last_reply_at": "", "applied_files": []}
+    seen: set[str] = set()
+    files: list[str] = []
+    last_at = ""
+    for line in applied.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        key = str(rec.get("sha256") or rec.get("file") or "")
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        fname = str(rec.get("file") or "").strip()
+        if fname:
+            files.append(fname)
+        at = str(rec.get("applied_at") or "").strip()[:10]
+        if at and at > last_at:
+            last_at = at
+    return {"applied_count": len(files) or len(seen), "last_reply_at": last_at, "applied_files": files}
+
+
 def confirm_track(vault: Path, records: list[str] | None = None) -> tuple[str, list[str], list[str]]:
     """Reply files in 交付客户/ and SEO-Runs/<项目>/ are compared by sha256 with 70_构建状态/applied-feedback.jsonl
     (written by apply_answers.py on a real run and carried into the vault on publish): returns only replies not applied yet."""
@@ -615,6 +644,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
             light = "🟡 待关注"
     external = {} if is_skeleton else external_board(vault, records)
     track, pages, replies = confirm_track(vault, records)
+    reply_meta = confirm_reply_meta(vault)
     internal_dir = vault / INTERNAL_FEEDBACK
     all_internal = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
     internal_pages = ["待审决策页.html"] if "待审决策页.html" in all_internal else all_internal
@@ -692,6 +722,9 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
         "confirm_page_reviews": page_review_states(vault, pages) if (not is_skeleton and track == "已出页") else {},
         "confirm_replies": [] if is_skeleton else replies,
+        "confirm_applied_count": 0 if is_skeleton else reply_meta["applied_count"],
+        "confirm_last_reply": "" if is_skeleton else reply_meta["last_reply_at"],
+        "confirm_applied_files": [] if is_skeleton else reply_meta["applied_files"],
         "cus": cus_info.get("pending", 0),
         "cus_awaiting": cus_info.get("awaiting_reply", 0),
         "cus_verify": cus_info.get("to_verify", 0),
@@ -870,7 +903,9 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
     return {
         "id": "", "company": name, "short": clean_short_name(name), "group": group,
         "owner": "未填写", "status": "未建库", "mode": "", "light": "grey", "issues": [],
-        "confirm": "—", "confirm_pages": [], "confirm_replies": [], "cus": 0, "mat": 0, "anm": 0,
+        "confirm": "—", "confirm_pages": [], "confirm_replies": [],
+        "confirm_applied_count": 0, "confirm_last_reply": "", "confirm_applied_files": [],
+        "cus": 0, "mat": 0, "anm": 0,
         "broken": 0, "unread": 0, "articles": 0, "articles_in_progress": 0, "articles_excluded": 0, "website": "", "website_oldest": "", "website_pages": 0,
         "published": "", "batch": "", "has_release_receipt": False, "vault": "", "raw": raw,
         "raw_uploaded": "", "raw_age_days": None,
@@ -1258,33 +1293,83 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 else:
                     cus_unsent += cus_legacy
             replied = r["confirm"] == DONE_REPLY  # the client already answered once; merge all leftovers
+            last_reply = str(r.get("confirm_last_reply") or "")
+            confirm_pages = r.get("confirm_pages") or []
             fu = fu_map.get(r["id"] or r["short"])
             fu_pages = fu.get("pages") if fu else None
             if fu_pages:
-                fu_covers_unsent = set(r.get("confirm_pages") or []) <= set(fu_pages)
+                fu_covers_unsent = set(confirm_pages) <= set(fu_pages)
             else:
                 # Legacy followup without `pages`: do not swallow a newly added second batch when
                 # an earlier batch is already awaiting_reply and a new unsent batch exists.
-                fu_covers_unsent = bool(fu) and not (cus_awaiting > 0 and cus_unsent > 0 and len(r.get("confirm_pages") or []) > 1)
-            if (replied and (cus_verify + cus_awaiting)) or cus_verify:
-                leftover = cus_verify + (cus_awaiting if replied else 0)
-                if fu_covers_unsent:
-                    at_md = (fu.get("at") or "")[5:] or "近期"
-                    found["client"].append((2, f"已交优化师（{at_md}），{leftover} 个追问等客户回复", ""))
-                    client_handoff = True
-                    client_handoff_kind = "followup"
+                fu_covers_unsent = bool(fu) and not (cus_awaiting > 0 and cus_unsent > 0 and len(confirm_pages) > 1)
+            # When the client has already replied and been processed (回传已处理), a round-1 followup
+            # logged before/on the reply date with only the original single page must NOT be treated
+            # as a sent round-2 follow-up page.
+            fu_note = str((fu or {}).get("note") or "")
+            fu_at = str((fu or {}).get("at") or "")[:10]
+            fu_is_round2_explicit = len(confirm_pages) > 1 or any(k in fu_note for k in ("追问", "二轮"))
+            fu_after_reply = bool(last_reply and fu_at and fu_at > last_reply)
+            if replied:
+                if not fu:
+                    fu_covers_followup = False
+                elif fu_pages:
+                    fu_covers_followup = set(confirm_pages) <= set(fu_pages) and (fu_is_round2_explicit or fu_after_reply)
+                elif last_reply or len(confirm_pages) == 1:
+                    fu_covers_followup = fu_is_round2_explicit or fu_after_reply
                 else:
-                    found["specialist"].append((1, f"客户回传后还剩 {leftover} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
-                    spec_subs.append("review")
-                    spec_handoff_cus = leftover
-                if replied:
+                    fu_covers_followup = True
+            else:
+                fu_covers_followup = fu_covers_unsent
+
+            if replied:
+                leftover = cus_verify + cus_awaiting + cus_unsent
+                if leftover:
+                    if fu_covers_followup:
+                        at_md = fu_at[5:] if fu_at else "近期"
+                        found["client"].append((2, f"二轮追问已交优化师（{at_md}），{leftover} 个追问等客户回复", ""))
+                        client_handoff = True
+                        client_handoff_kind = "followup"
+                    else:
+                        reply_md = last_reply[5:] if last_reply else ""
+                        prefix = f"已回传（{reply_md}），还剩 {leftover} 个问题未结清" if reply_md else f"客户回传后还剩 {leftover} 个问题未结清"
+                        detail_parts = []
+                        if cus_verify:
+                            detail_parts.append(f"{cus_verify} 待核对")
+                        if cus_unsent:
+                            detail_parts.append(f"{cus_unsent} 未发")
+                        if cus_awaiting:
+                            detail_parts.append(f"{cus_awaiting} 待答")
+                        detail_str = f"（{' / '.join(detail_parts)}）" if len(detail_parts) > 1 else ""
+                        found["specialist"].append((1, f"{prefix}{detail_str}，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
+                        spec_subs.append("review")
+                        spec_handoff_cus = leftover
+                cus_awaiting = 0
+                cus_unsent = 0
+            elif cus_verify:
+                if fu_covers_unsent:
+                    total_wait = cus_verify + cus_awaiting + cus_unsent
+                    at_md = fu_at[5:] if fu_at else "近期"
+                    found["client"].append((2, f"已交优化师（{at_md}），{total_wait} 个问题等客户回复", ""))
+                    client_handoff = True
                     cus_awaiting = 0
+                    cus_unsent = 0
+                else:
+                    found["specialist"].append((1, f"客户回传后还剩 {cus_verify} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
+                    spec_subs.append("review")
+                    spec_handoff_cus = cus_verify
+            if cus_awaiting and cus_unsent and r["confirm"] != "未出页" and fu_covers_unsent:
+                at_md = fu_at[5:] if fu_at else "近期"
+                found["client"].append((2, f"已交优化师（{at_md}），共 {cus_awaiting + cus_unsent} 个问题等客户回复", ""))
+                client_handoff = True
+                cus_awaiting = 0
+                cus_unsent = 0
             if cus_awaiting:
                 found["client"].append((2, f"确认页已发，{cus_awaiting} 个问题等客户回复", ""))
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["confirm"] != "未出页":  # a page exists; once handed off to the optimizer, track under client wait
-                    new_pages = [p for p in (r.get("confirm_pages") or []) if not fu_pages or p not in set(fu_pages)]
+                    new_pages = [p for p in confirm_pages if not fu_pages or p not in set(fu_pages)]
                     page_reviews = r.get("confirm_page_reviews") or {}
                     if new_pages and page_reviews:
                         unsent_review = (
@@ -1295,7 +1380,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     else:
                         unsent_review = r.get("confirm_review") or ""
                     if fu_covers_unsent:
-                        at_md = (fu.get("at") or "")[5:] or "近期"
+                        at_md = fu_at[5:] if fu_at else "近期"
                         found["client"].append((2, f"已交优化师（{at_md}），{cus_unsent} 个问题等客户回复", ""))
                         client_handoff = True
                     elif unsent_review in {"待复核", "无法核验"}:

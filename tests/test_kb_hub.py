@@ -155,10 +155,11 @@ class HubTests(unittest.TestCase):
             "cus": 4, "cus_verify": 1, "cus_awaiting": 1, "cus_unsent": 2,
         }
         piles = kb_hub.triage([row], r"C:\s")
-        # After a reply, cus_verify + cus_awaiting merge into ONE specialist item instead of splitting.
-        self.assertTrue(any("客户回传后还剩 2 个问题未结清" in x["why"] for x in piles["specialist"]))
+        # After a reply, all remaining CUS (verify + awaiting + unsent) merge into ONE specialist item.
+        self.assertTrue(any("客户回传后还剩 4 个问题未结清" in x["why"] for x in piles["specialist"]))
         self.assertEqual(piles["specialist"][0]["handoff_kind"], "followup")
         self.assertEqual(piles["client"], [])
+        self.assertEqual(piles["optimizer"], [])
         # Once the follow-up page is handed off via followups.json, it moves from specialist to client wait.
         handed_fu = kb_hub.triage(
             [{**row, "owner": "负责人甲", "cus_unsent": 0, "cus": 2}],
@@ -167,9 +168,11 @@ class HubTests(unittest.TestCase):
         )
         self.assertEqual(handed_fu["specialist"], [])
         self.assertEqual(handed_fu["client"][0]["handoff_kind"], "followup")
-        self.assertIn("已交优化师（12-16），2 个追问等客户回复", handed_fu["client"][0]["why"])
-        self.assertTrue(any("确认页已出（2 个问题），待发给优化师" in x["why"] for x in piles["optimizer"]))
-        self.assertEqual(piles["optimizer"][0]["sub"], "confirm")
+        self.assertIn("二轮追问已交优化师（12-16），2 个追问等客户回复", handed_fu["client"][0]["why"])
+        # Before any reply, an exported page with unsent items stays in optimizer until handed off.
+        exported_unreplied = kb_hub.triage([{**row, "confirm": "已出页", "cus_verify": 0, "cus_awaiting": 0, "cus": 2}], r"C:\s")
+        self.assertTrue(any("确认页已出（2 个问题），待发给优化师" in x["why"] for x in exported_unreplied["optimizer"]))
+        self.assertEqual(exported_unreplied["optimizer"][0]["sub"], "confirm")
         # Once handed off via followups.json, an exported page moves from optimizer to client wait.
         handed = kb_hub.triage(
             [{**row, "confirm": "已出页", "cus_verify": 0, "cus_awaiting": 0, "cus": 2}],
@@ -212,6 +215,29 @@ class HubTests(unittest.TestCase):
             self.assertEqual(loaded["P-005"]["to"], "负责人甲")
             kb_hub.update_followup(out, "P-005", clear=True)
             self.assertEqual(kb_hub.load_followups(out), {})
+
+    def test_round1_followup_does_not_mask_replied_leftovers(self) -> None:
+        # P-014 / P-012 case: round-1 page was handed off on 12-17, client replied & processed on 12-18,
+        # no round-2 page exists yet -> must route to specialist review, NOT client wait.
+        replied_row = {
+            **kb_hub.blank_row("汇丰华通", "五组", ""),
+            "id": "P-012", "owner": "王禹琦", "status": "已发布·完整版", "mode": "完整版",
+            "confirm": kb_hub.DONE_REPLY, "confirm_pages": ["汇丰华通-客户确认页.html"],
+            "confirm_applied_count": 1, "confirm_last_reply": "2026-12-18",
+            "cus": 3, "cus_verify": 2, "cus_unsent": 1,
+        }
+        old_fu = {"P-012": {"at": "2026-12-17", "to": "王禹琦", "note": "在看板标记已通知"}}
+        piles = kb_hub.triage([replied_row], r"C:\s", followups=old_fu)
+        self.assertEqual(piles["client"], [])
+        self.assertEqual(len(piles["specialist"]), 1)
+        self.assertIn("已回传（12-18），还剩 3 个问题未结清", piles["specialist"][0]["why"])
+        # Once a round-2 follow-up page is added and handed off, it moves to client wait.
+        round2_row = {**replied_row, "confirm_pages": ["汇丰华通-客户确认页.html", "汇丰华通-二轮追问.html"]}
+        piles2 = kb_hub.triage([round2_row], r"C:\s", followups={"P-012": {"at": "2026-12-20", "to": "王禹琦", "note": "二轮追问页已发"}})
+        self.assertEqual(piles2["specialist"], [])
+        self.assertEqual(len(piles2["client"]), 1)
+        self.assertEqual(piles2["client"][0]["handoff_kind"], "followup")
+        self.assertIn("二轮追问已交优化师（12-20），3 个追问等客户回复", piles2["client"][0]["why"])
 
     def test_project_card_group_moves_vault_out_of_shared_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
