@@ -256,6 +256,7 @@ const SPEC_SUBS = [
   ['raw_update','原始资料更新','复制给 Codex'],
   ['unbuilt_overdue','超 7 天未建库（转专员）','复制给 Codex'],
   ['upgrade','补全完整版','复制给 Codex'],
+  ['external','外部调研（出题 / 勾选 / 抽检 / 重查）','复制给 Codex'],
 ];
 const LV = {1:'急',2:'中',3:'缓'};
 const FU_STORAGE = 'kb_hub_followups_v1';
@@ -407,6 +408,7 @@ function subPrompt(k, sk, list) {
     uncited: 'compile-enterprise-knowledge',
     raw_update: 'compile-enterprise-knowledge',
     upgrade: 'compile-enterprise-knowledge',
+    external: 'enrich-external-knowledge 和 compile-enterprise-knowledge',
   };
   const map = {
     stuck: '只处理「建库卡住」这几项：停滞或需人处理的先读批量建库报告或进度卡说明卡点，等我确认后再继续。',
@@ -416,6 +418,7 @@ function subPrompt(k, sk, list) {
     uncited: '只处理「补齐未引用有效原文」这几项：逐个打开各项目知识库的 05_数据与审核/20_知识库覆盖与缺口/，核对未引用有效原文清单——有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。先汇总补引清单等我确认后再落盘发布。',
     raw_update: '只处理「原始资料更新」这几项：用 screen_sources.py scan 递归扫描各项目原始资料目录（含子目录）并按哈希自动去重，对照原初筛清单列出新增/改动文件与增量更新方案，等我确认后再增量更新知识库并发布。',
     upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
+    external: '只处理「外部调研」这几项：可以做的用 enrich-external-knowledge 识别运营资料并出题（没有运营资料就按产品线），把各项目的 plan.md 路径汇总给我勾选；待勾选的提醒我；待抽检、过期、要重查的先列清单，不要自己开始调研，等我确认。',
   };
   return `请使用 ${subSkills[sk] || 'compile-enterprise-knowledge'} Skill，读取 ${idx} 的 piles.${k}（子组：${sk}，范围：${scope}，共 ${list.length} 项：${names}）。${map[sk] || ''}`;
 }
@@ -631,6 +634,21 @@ function shortCuration(r) {
   return `<span title="${esc(r.curation_state)}">${label}</span>`;
 }
 
+const EXT_ORIGIN = {outline:'按文章', topics:'话题库', product_lines:'产品线', gaps:'按缺口'};
+function externalTip(e) {
+  const by = Object.entries(e.by_origin || {}).map(([k,n]) => `${EXT_ORIGIN[k] || k} ${n}`).join('、');
+  return [`外部页 ${e.pages || 0}` + (by ? `（${by}）` : ''), e.rounds, `待勾选 ${e.plan_waiting || 0}`, `待调研 ${e.todo || 0}`,
+          `待抽检 ${e.to_spot_check || 0}`, `过期 ${e.overdue || 0}`, `建议重查 ${e.recheck || 0}`,
+          e.ops_latest ? `运营资料 ${e.ops_latest}（${e.ops_files} 份）` : '没有运营资料'].filter(Boolean).join(' · ');
+}
+function shortExternal(r) {
+  const e = r.external || {};
+  if (r.status === '未建库' || !e.stage) return '<span class="zero">—</span>';
+  const warn = ['可以做·话题库','可以做·产品线','有新资料','待勾选','要复查'].includes(e.stage);
+  const body = `${esc(e.stage)}${e.pages ? ` · ${e.pages}页` : ''}${e.concentrated ? '' : (e.pages ? '（零星）' : '')}`;
+  return `<span class="${warn ? 'cur-warn' : ''}" title="${esc(externalTip(e))}">${body}</span>`;
+}
+
 const COLS = [
   ['id','项目号',r => `<span class="dot ${r.light}" style="margin-right:6px" title="${{red:'红灯',yellow:'黄灯',green:'绿灯',grey:'未建库'}[r.light]}"></span>${esc(r.id || '—')}`, 'sticky-1'],
   ['short','客户',r => esc(r.short) + (r.industry ? `<div class="sub-ind" title="${esc(r.industry)}">${esc(r.industry)}</div>` : ''), 'name sticky-2'],
@@ -638,6 +656,7 @@ const COLS = [
   ['owner','负责人',r => esc(r.owner)],
   ['status','主状态',r => `<span class="tag ${STATUS_TAG[r.status] || 's0'}">${esc(r.status)}</span>`],
   ['curation_state','整理状态',r => shortCuration(r)],
+  ['external','外部调研',r => shortExternal(r)],
   ['confirm','客户确认',r => {
     const status = confirmationStatus(r);
     if (status === '—') return '<span class="zero">—</span>';
@@ -656,7 +675,7 @@ const COLS = [
   ['published','最近发布',r => esc(r.published || '—')],
 ];
 const LIGHT_ORDER = {red:0,yellow:1,green:2,grey:3};
-const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='articles' ? Number(r.articles || 0) : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : r[k];
+const val = (r,k) => k==='light' ? LIGHT_ORDER[r.light] : k==='pending' ? r.cus+r.mat+r.anm : k==='articles' ? Number(r.articles || 0) : k==='status' ? STATUS.indexOf(r.status) : k==='confirm' ? confirmationStatus(r) : k==='external' ? ((r.external || {}).stage || '') : r[k];
 $('head').innerHTML = COLS.map(([k,t,,c]) => `<th data-k="${k}" class="${c||''}">${t}</th>`).join('');
 $('head').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey===k ? -sortDir : 1; sortKey = k; draw(); };
 
@@ -703,6 +722,7 @@ function open(r) {
       <div>负责人</div><div>${esc(r.owner)}</div>
       <div>主状态</div><div>${esc(r.status)}</div>
       ${r.curation_state ? `<div>整理状态</div><div>${esc(r.curation_state)}</div>` : ''}
+      ${r.external && r.external.stage ? `<div>外部调研</div><div>${esc(r.external.stage)}：${esc(externalTip(r.external))}</div>` : ''}
       <div>客户确认</div><div>${esc(confirmationLabel(r, confirmationStatus(r)))}${r.confirm_pages.length ? '（' + r.confirm_pages.length + ' 个网页）' : ''}</div>
       <div>官网</div><div>${esc(r.website || '—')}${r.website_oldest ? '（抓取于 ' + esc(r.website_oldest) + '）' : ''}</div>
       <div>最近发布</div><div>${esc(r.published || '—')}${r.batch ? '（批次 ' + esc(r.batch) + '）' : ''}</div>

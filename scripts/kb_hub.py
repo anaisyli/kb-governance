@@ -38,6 +38,45 @@ def load_json(path: Path, default: Any = None) -> Any:
         return default
 
 
+def external_board(vault: Path, records: list[Any]) -> dict[str, Any]:
+    """External research at a glance, from compile's research.py (read only): pages by origin, what waits for a tick,
+    a spot check or a recheck, and the newest ops batch in SEO-Runs/<项目>/03_运营策划/原件. Never fails the scan."""
+    try:
+        import research  # type: ignore  # on sys.path once kb_status is imported
+    except Exception:  # noqa: BLE001
+        return {}
+    ops = [Path(str(r)).parent / "03_运营策划" for r in records if Path(str(r)).name.startswith("02_初筛记录")]
+    try:
+        return research.board(vault, ops or None)
+    except Exception as exc:  # noqa: BLE001
+        return {"stage": "读取失败", "error": str(exc)[:160]}
+
+
+def external_tasks(ext: dict[str, Any]) -> list[tuple[int, str]]:
+    """Specialist tasks from external research; tier 1 first, like the rest of the board."""
+    if not ext or ext.get("stage") in (None, "", "读取失败"):
+        return []
+    out: list[tuple[int, str]] = []
+    stage = ext["stage"]
+    if not stage.startswith("可以做") and ext.get("eligible"):  # e.g. 待抽检 from a few article pages, but no round yet
+        stage = "可以做·" + ext["eligible"]
+    if stage == "可以做·话题库":
+        out.append((2, f"有运营资料（{ext.get('ops_latest')}，{ext.get('ops_files', 0)} 份），还没做集中外部调研：用 enrich-external-knowledge 出题"))
+    elif stage == "可以做·产品线":
+        out.append((3, f"行业知识有 {ext.get('public_gaps', 0)} 个小板块缺或薄弱，没做过集中外部调研：先问优化师要话题和竞品，没有就按产品线出题"))
+    elif stage == "有新资料":
+        out.append((2, f"运营资料有新批次 {ext.get('ops_latest')}：重新识别，只给新增的题出题"))
+    if ext.get("plan_waiting"):
+        out.append((2, f"外部调研清单有 {ext['plan_waiting']} 题等勾选（plan.md）"))
+    if ext.get("overdue"):
+        out.append((2, f"外部公共知识 {ext['overdue']} 页过了复查日期，要重查"))
+    if ext.get("to_spot_check"):
+        out.append((3, f"外部公共知识 {ext['to_spot_check']} 页待抽检，抽完用 research.py mark 标记"))
+    if ext.get("recheck"):
+        out.append((3, f"外部公共知识 {ext['recheck']} 页摘录太短或来源不够，建议按新规则重查"))
+    return out
+
+
 def import_kb_status(scripts: Path):
     """Reuse the read-only helpers of compile-enterprise-knowledge's kb_status.py."""
     sys.path.insert(0, str(scripts))
@@ -574,6 +613,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         issues = [i for i in issues if i != "无异常"] + ["原始资料有变化：" + "，".join(parts)]
         if light.startswith("🟢"):
             light = "🟡 待关注"
+    external = {} if is_skeleton else external_board(vault, records)
     track, pages, replies = confirm_track(vault, records)
     internal_dir = vault / INTERNAL_FEEDBACK
     all_internal = sorted(p.name for p in internal_dir.glob("*.html")) if internal_dir.is_dir() else []
@@ -628,6 +668,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "short": m.group(2) if m else vault.name,
         "industry": industry,
         "curation_state": curation_state,
+        "external": external,
         "light_version": bool(coverage.get("light_version")),
         "finalize_ok": coverage.get("finalize_ok"),
         "section_counts": coverage.get("section_counts") or {},
@@ -1200,6 +1241,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 why = f"补全完整版 · {detail}" + (f"（已写 {r['articles']} 篇）" if r["articles"] else "")
                 found["specialist"].append((tier, why, ""))
                 spec_subs.append("upgrade")
+            for tier, why in external_tasks(r.get("external") or {}):
+                found["specialist"].append((tier, why, ""))
+                spec_subs.append("external")
             if r["owner"] == "未填写":
                 found["specialist"].append((3, "负责人没填", ""))
                 spec_subs.append("review")
@@ -1270,7 +1314,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     opt_subs.append("confirm")
         opt_rank = {"stuck": 0, "confirm": 1, "unbuilt": 2, "express_note": 3}
         primary_opt_sub = min(opt_subs, key=lambda s: opt_rank.get(s, 9)) if opt_subs else ""
-        spec_rank = {"review": 0, "internal_todo": 1, "raw_update": 2, "unbuilt_overdue": 3, "uncited": 4, "upgrade": 5}
+        spec_rank = {"review": 0, "internal_todo": 1, "raw_update": 2, "unbuilt_overdue": 3, "uncited": 4, "upgrade": 5, "external": 6}
         primary_spec_sub = min(spec_subs, key=lambda s: spec_rank.get(s, 9)) if spec_subs else ""
         # Emit dedicated specialist card for internal_todo when published vault has open MAT/ANM/pending_review
         if str(r.get("status") or "").startswith("已发布"):

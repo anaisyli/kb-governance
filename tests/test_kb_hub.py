@@ -481,5 +481,30 @@ class HubTests(unittest.TestCase):
                              {"added": 0, "changed": 0, "missing": 0, "depth": "deep"})
 
 
+class ExternalResearchBoardTests(unittest.TestCase):
+    def test_external_tasks_turn_stages_into_specialist_work(self) -> None:
+        self.assertEqual(kb_hub.external_tasks({}), [])
+        self.assertEqual(kb_hub.external_tasks({"stage": "读取失败"}), [])
+        tasks = kb_hub.external_tasks({"stage": "可以做·话题库", "ops_latest": "2026-05-13", "ops_files": 1,
+                                       "plan_waiting": 3, "to_spot_check": 7, "recheck": 7, "overdue": 0})
+        texts = [t for _, t in tasks]
+        self.assertTrue(any("enrich-external-knowledge" in t for t in texts))
+        self.assertTrue(any("3 题等勾选" in t for t in texts))
+        self.assertTrue(any("7 页待抽检" in t for t in texts))
+        self.assertTrue(any("按新规则重查" in t for t in texts))
+
+    def test_external_board_reads_a_vault_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-001_测试知识库"
+            (vault / "01_工作台").mkdir(parents=True)
+            record = Path(tmp) / "SEO-Runs/测试/02_初筛记录"
+            (record.parent / "03_运营策划/原件/2026-05-13").mkdir(parents=True)
+            (record.parent / "03_运营策划/原件/2026-05-13/话题库.xlsx").write_bytes(b"x")
+            before = sorted(p.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*"))
+            board = kb_hub.external_board(vault, [str(record)])
+            self.assertEqual((board["stage"], board["ops_latest"], board["pages"]), ("可以做·话题库", "2026-05-13", 0))
+            self.assertEqual(before, sorted(p.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*")))
+
+
 if __name__ == "__main__":
     unittest.main()
