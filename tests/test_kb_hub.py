@@ -430,6 +430,37 @@ class HubTests(unittest.TestCase):
             self.assertIn("尚未生成决策页", it_cards["P-018"]["why"])
             self.assertIn("决策页已过期", it_cards["P-019"]["why"])
 
+    def test_website_fetch_health_surfaces_in_status_and_triage(self) -> None:
+        import kb_status
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-017_测试"
+            fr = vault / "02_源资料/30_官网快照/fetch-report.json"
+            fr.parent.mkdir(parents=True)
+            fr.write_text(json.dumps({
+                "last_crawl": {
+                    "fetched": 54,
+                    "failed": [
+                        {"url": "https://a.test/404", "error": "HTTP Error 404: Not Found"},
+                        {"url": "https://a.test/p1", "error": "Read timed out"},
+                        {"url": "https://a.test/p2", "error": "Read timed out"},
+                        {"url": "https://a.test/p3", "error": "SSL error"},
+                    ],
+                    "needs_browser": ["https://a.test/js1", "https://a.test/js2", "https://a.test/js3"],
+                    "hit_page_limit": True,
+                }
+            }, ensure_ascii=False), encoding="utf-8")
+            wh = kb_status.gather_website_fetch_health(vault)
+            self.assertEqual(wh, {"failed_non404": 3, "needs_browser": 3, "hit_limit": True})
+            msg = kb_status.format_website_health_issue(wh)
+            self.assertIn("抓取失败/超时 3 页", msg)
+            self.assertIn("需浏览器补读 3 页", msg)
+            self.assertIn("触达抓取上限", msg)
+
+            row = {**kb_hub.blank_row("测试", "四组", str(vault)), "id": "P-017", "status": "已发布·完整版",
+                   "broken": 0, "issues": [msg]}
+            piles = kb_hub.triage([row], str(COMPILE))
+            self.assertTrue(any("官网抓取不全" in c["why"] for c in piles["auto"]), piles["auto"])
+
 
 if __name__ == "__main__":
     unittest.main()

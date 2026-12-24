@@ -469,6 +469,14 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
             }
         site_pages, site_oldest = summary.get("website_pages", 0), summary.get("website_oldest") or None
         site_stale = bool(site_oldest) and (datetime.now() - datetime.fromisoformat(site_oldest)).days > 31
+        if "website_failed_non404" in summary:
+            site_health = {
+                "failed_non404": int(summary.get("website_failed_non404") or 0),
+                "needs_browser": int(summary.get("website_needs_browser") or 0),
+                "hit_limit": bool(summary.get("website_hit_limit")),
+            }
+        else:
+            site_health = kb_status.gather_website_fetch_health(vault) if hasattr(kb_status, "gather_website_fetch_health") else {}
         if "light_version" in summary:
             coverage = {
                 "unhandled_segments": summary.get("unhandled_segments", 0),
@@ -487,6 +495,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         _, ledgers = kb_status.gather_ledgers_vault(vault)
         articles = kb_status.gather_articles(vault, month)
         site_pages, site_oldest, site_stale = kb_status.gather_website_vault(vault)
+        site_health = kb_status.gather_website_fetch_health(vault) if hasattr(kb_status, "gather_website_fetch_health") else {}
         coverage = kb_status.gather_coverage_vault(vault)
     mode = build_mode(cfg, release, unread)
     # release-receipt.json is written only by batch-kb; a single compile publish or a repair publish updates
@@ -522,6 +531,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     vstate = {
         "coverage": coverage, "links": links, "index_exists": index_path.is_file(), "token_days": None,
         "ledger_counts": ledgers, "website_stale": site_stale, "website_oldest": site_oldest,
+        "website_health": site_health,
         "external": None, "articles": articles,
     }
     light, issues = kb_status.classify_health(vstate)
@@ -1167,6 +1177,8 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             for issue in r["issues"]:
                 if issue.startswith("官网超"):
                     found["auto"].append((3, issue, ""))
+                elif issue.startswith("官网抓取不全"):
+                    found["auto"].append((2, issue, ""))
                 elif issue == "缺少检索索引":
                     found["auto"].append((1, issue, ""))
                 elif issue.startswith("整理未处理段") or issue.startswith("项目号重复"):
