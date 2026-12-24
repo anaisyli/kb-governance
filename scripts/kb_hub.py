@@ -247,6 +247,8 @@ def raw_changes(
         with listing.open(encoding="utf-8-sig", newline="") as fh:
             for row in csv.DictReader(fh):
                 rid, rel = row.get("根目录") or "", (row.get("相对位置") or "").replace("\\", "/")
+                if (row.get("原因代码") or "").strip() == "source_missing":
+                    continue
                 if rid not in top or not rel or (row.get("所属压缩包") or "").strip() or RAW_IGNORE.match(rel.rsplit("/", 1)[-1]):
                     continue
                 head, _, rest = rel.partition("/")
@@ -281,6 +283,8 @@ def raw_changes(
     with listing.open(encoding="utf-8-sig", newline="") as fh:
         for row in csv.DictReader(fh):
             rid, rel = row.get("根目录") or "", (row.get("相对位置") or "").replace("\\", "/")
+            if (row.get("原因代码") or "").strip() == "source_missing":
+                continue
             if RAW_IGNORE.match(rel.rsplit("/", 1)[-1]):  # walk_files skips these too
                 continue
             if rid in known and rel and not (row.get("所属压缩包") or "").strip():

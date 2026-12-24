@@ -461,6 +461,25 @@ class HubTests(unittest.TestCase):
             piles = kb_hub.triage([row], str(COMPILE))
             self.assertTrue(any("官网抓取不全" in c["why"] for c in piles["auto"]), piles["auto"])
 
+    def test_raw_changes_ignores_already_acknowledged_source_missing_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw"
+            raw.mkdir()
+            (raw / "keep.docx").write_bytes(b"abc")
+            rec = root / "record"
+            rec.mkdir()
+            (rec / "初筛清单.csv").write_text(
+                "根目录,相对位置,字节数,所属压缩包,原因代码\n"
+                "R1,keep.docx,3,,default\n"
+                "R1,removed_folder/old.docx,10,,source_missing\n",
+                encoding="utf-8-sig",
+            )
+            self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=False),
+                             {"added": 0, "changed": 0, "missing": 0, "depth": "top"})
+            self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=True),
+                             {"added": 0, "changed": 0, "missing": 0, "depth": "deep"})
+
 
 if __name__ == "__main__":
     unittest.main()
