@@ -357,14 +357,15 @@ function fuCoversRow(fu, row) {
   if (!fu) return false;
   const cur = (row && row.confirm_pages) || [];
   if (row && row.confirm === '回传已处理') {
-    const isRound2 = cur.length > 1 || /追问|二轮/.test(fu.note || '');
+    const isRound2 = /追问|二轮/.test(fu.note || '');
     const fuAt = String(fu.at || '').slice(0, 10);
     const lastReply = String(row.confirm_last_reply || '').slice(0, 10);
     const afterReply = Boolean(lastReply && fuAt && fuAt > lastReply);
+    if (lastReply && fuAt && fuAt <= lastReply) return false;
     if (Array.isArray(fu.pages) && fu.pages.length) {
       return cur.every(p => fu.pages.includes(p)) && (isRound2 || afterReply);
     }
-    if (lastReply || cur.length === 1) return isRound2 || afterReply;
+    if (lastReply || cur.length >= 1) return isRound2 || afterReply;
     return true;
   }
   if (!Array.isArray(fu.pages) || !fu.pages.length) {
