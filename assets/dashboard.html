@@ -456,7 +456,8 @@ function subPrompt(k, sk, list) {
 function renderPileCard(x, k, fuMap) {
   const key = fuKey(x);
   const showFu = k === 'optimizer' || (k === 'specialist' && (x.handoff_cus || x.sub === 'unbuilt_overdue')) || k === 'client';
-  const fu = showFu ? fuMap[key] : null;
+  const rawFu = showFu ? fuMap[key] : null;
+  const fu = (rawFu && (x.sub === 'unbuilt_overdue' || fuCoversRow(rawFu, findRow(x)))) ? rawFu : null;
   const age = fu ? fuAgeDays(fu.at) : 0;
   const stale = fu && age >= 3;
   const fuTip = fu ? `${fu.to ? '通知对象：' + fu.to + '；' : ''}${fu.note || ''}` : '';
@@ -686,7 +687,10 @@ $('tiers').onclick = e => {
     const key = fb.dataset.fu, fuMap = mergedFollowups();
     const row = rows.find(r => fuKey(r) === key);
     if (fuCoversRow(fuMap[key], row)) { localFu[key] = null; }
-    else { localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note: '在看板标记已通知', pages: [...((row && row.confirm_pages) || [])]}; }
+    else {
+      const note = (row && row.confirm === '回传已处理') ? '二轮追问页已在看板标记已通知' : '在看板标记已通知';
+      localFu[key] = {at: new Date().toISOString().slice(0, 10), to: fb.dataset.owner || '', note, pages: [...((row && row.confirm_pages) || [])]};
+    }
     try { localStorage.setItem(FU_STORAGE, JSON.stringify(localFu)); } catch (_e) {}
     drawPiles();
     draw();
