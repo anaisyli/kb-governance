@@ -441,7 +441,7 @@ function subPrompt(k, sk, list) {
   const map = {
     stuck: '只处理「建库卡住」这几项：停滞或需人处理的先读批量建库报告或进度卡说明卡点，等我确认后再继续。',
     confirm: '只处理「待出 / 待发确认页」这几项：未出确认页的调用 customer-confirmation-webpage Skill 准备出页；已出页但待复核的先按 customer-confirmation-webpage 逐题复核；已复核的核对路径方便我发给优化师。',
-    review: '只处理「回传 / 复核 / 异常处理」这几项：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，核对 01_待客户补充事项.md，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
+    review: '只处理「回传 / 复核 / 异常处理」这几项：先核对各库 05_数据与审核/70_构建状态/applied-feedback.jsonl 区分新旧回传——① 仅对尚未入账的新客户回传跑 apply_answers.py --dry-run 预演汇报；② 此前已回填但仍挂着 to_verify（已答待核验）的 CUS，勿重复跑 apply_answers.py，先核对正式页及 ## 客户确认口径 程序块已落实后用 governance_state.py collect 关闭并刷新摘要；③ 仍有未发（unsent）待问 CUS 的，核对 01_待客户补充事项.md 后先列清单确认，需追问时必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（不要手搓独立 HTML）。',
     internal_todo: '只处理「内部待办（MAT / ANM / 待审）」这几项：逐个项目先自动消化能处理的 MAT/ANM 与待审资料，剩余仍需人工拍板的调用 governance_state.py review --webpage-json 与 customer-confirmation-webpage --mode internal 生成或更新内部决策页，最后逐项汇报各项目剩余数量与内部决策页路径。',
     uncited: '只处理「补齐未引用有效原文」这几项：逐个打开各项目知识库的 05_数据与审核/20_知识库覆盖与缺口/，核对未引用有效原文清单——有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。先汇总补引清单等我确认后再落盘发布。',
     raw_update: '只处理「原始资料更新」这几项：用 screen_sources.py scan 递归扫描各项目原始资料目录（含子目录）并按哈希自动去重，对照原初筛清单列出新增/改动文件与增量更新方案，等我确认后再增量更新知识库并发布。',
