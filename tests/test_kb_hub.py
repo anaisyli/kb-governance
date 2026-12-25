@@ -231,8 +231,12 @@ class HubTests(unittest.TestCase):
         self.assertEqual(piles["client"], [])
         self.assertEqual(len(piles["specialist"]), 1)
         self.assertIn("已回传（12-18），还剩 3 个问题未结清", piles["specialist"][0]["why"])
-        # Once a round-2 follow-up page is added and handed off, it moves to client wait.
+        # Generating a round-2 HTML without a new handoff after the reply must NOT treat the old 12-17 follow-up as round-2 handoff.
         round2_row = {**replied_row, "confirm_pages": ["汇丰华通-客户确认页.html", "汇丰华通-二轮追问.html"]}
+        piles_not_sent = kb_hub.triage([round2_row], r"C:\s", followups=old_fu)
+        self.assertEqual(piles_not_sent["client"], [])
+        self.assertEqual(len(piles_not_sent["specialist"]), 1)
+        # Once a round-2 follow-up page is added and handed off after the reply, it moves to client wait.
         piles2 = kb_hub.triage([round2_row], r"C:\s", followups={"P-012": {"at": "2026-12-20", "to": "王禹琦", "note": "二轮追问页已发"}})
         self.assertEqual(piles2["specialist"], [])
         self.assertEqual(len(piles2["client"]), 1)

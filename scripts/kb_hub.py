@@ -1308,14 +1308,15 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             # as a sent round-2 follow-up page.
             fu_note = str((fu or {}).get("note") or "")
             fu_at = str((fu or {}).get("at") or "")[:10]
-            fu_is_round2_explicit = len(confirm_pages) > 1 or any(k in fu_note for k in ("追问", "二轮"))
+            fu_is_round2_explicit = any(k in fu_note for k in ("追问", "二轮"))
             fu_after_reply = bool(last_reply and fu_at and fu_at > last_reply)
+            fu_before_or_on_reply = bool(last_reply and fu_at and fu_at <= last_reply)
             if replied:
-                if not fu:
+                if not fu or fu_before_or_on_reply:
                     fu_covers_followup = False
                 elif fu_pages:
                     fu_covers_followup = set(confirm_pages) <= set(fu_pages) and (fu_is_round2_explicit or fu_after_reply)
-                elif last_reply or len(confirm_pages) == 1:
+                elif last_reply or len(confirm_pages) >= 1:
                     fu_covers_followup = fu_is_round2_explicit or fu_after_reply
                 else:
                     fu_covers_followup = True
