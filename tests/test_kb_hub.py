@@ -510,6 +510,19 @@ class HubTests(unittest.TestCase):
             self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=True),
                              {"added": 0, "changed": 0, "missing": 0, "depth": "deep"})
 
+    def test_unexported_draft_cus_is_surfaced_even_when_old_pages_handed_off(self) -> None:
+        row = {
+            **kb_hub.blank_row("箭环", "联网test", ""),
+            "id": "P-007", "owner": "杨洋", "status": "已发布·完整版", "mode": "完整版",
+            "confirm": "已出页", "confirm_pages": ["箭环-客户确认页.html", "箭环-客户确认页-多版画册补充.html"],
+            "cus": 26, "cus_awaiting": 20, "cus_unsent": 6, "cus_draft": 1,
+        }
+        fu = {"P-007": {"at": "2026-12-23", "to": "杨洋", "note": "在看板标记已通知",
+                        "pages": ["箭环-客户确认页.html", "箭环-客户确认页-多版画册补充.html"]}}
+        piles = kb_hub.triage([row], r"C:\s", followups=fu)
+        self.assertTrue(any("共 25 个问题等客户回复" in c["why"] for c in piles["client"]), piles["client"])
+        self.assertTrue(any("另有 1 个新增待问（待汇总）尚未进任何确认页" in c["why"] for c in piles["specialist"]), piles["specialist"])
+
 
 class ExternalResearchBoardTests(unittest.TestCase):
     def test_external_tasks_turn_stages_into_specialist_work(self) -> None:

@@ -729,6 +729,10 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "cus_awaiting": cus_info.get("awaiting_reply", 0),
         "cus_verify": cus_info.get("to_verify", 0),
         "cus_unsent": cus_info.get("unsent", 0),
+        "cus_draft": (cus_info["draft"] if "draft" in cus_info else (
+            kb_status.gather_ledgers_vault(vault)[1].get("CUS", {}).get("draft", 0)
+            if cus_info.get("unsent", 0) > 0 else 0
+        )),
         "mat": ledgers.get("MAT", {}).get("pending", 0),
         "anm": ledgers.get("ANM", {}).get("pending", 0),
         "broken": int(links.get("broken", 0)) + int(links.get("wiki_broken", 0)) if links_known else None,
@@ -1286,6 +1290,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             cus_verify = r.get("cus_verify", 0)
             cus_awaiting = r.get("cus_awaiting", 0)
             cus_unsent = r.get("cus_unsent", 0)
+            cus_draft = min(cus_unsent, int(r.get("cus_draft") or 0))
             cus_legacy = max(0, cus_total - cus_verify - cus_awaiting - cus_unsent)
             if cus_legacy:
                 if r["confirm"] in ("已出页", DONE_REPLY):
@@ -1359,6 +1364,10 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     found["specialist"].append((1, f"客户回传后还剩 {cus_verify} 个问题未结清，让 Agent 核对并用 customer-confirmation-webpage 出追问页", ""))
                     spec_subs.append("review")
                     spec_handoff_cus = cus_verify
+            if cus_draft and r["confirm"] != "未出页" and fu_covers_unsent and not replied:
+                found["specialist"].append((1, f"另有 {cus_draft} 个新增待问（待汇总）尚未进任何确认页，需核对是否补出或关闭", ""))
+                spec_subs.append("review")
+                cus_unsent = max(0, cus_unsent - cus_draft)
             if cus_awaiting and cus_unsent and r["confirm"] != "未出页" and fu_covers_unsent:
                 at_md = fu_at[5:] if fu_at else "近期"
                 found["client"].append((2, f"已交优化师（{at_md}），共 {cus_awaiting + cus_unsent} 个问题等客户回复", ""))
