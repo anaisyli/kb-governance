@@ -1317,7 +1317,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             fu_after_reply = bool(last_reply and fu_at and fu_at > last_reply)
             fu_before_or_on_reply = bool(last_reply and fu_at and fu_at <= last_reply)
             if replied:
-                if not fu or fu_before_or_on_reply:
+                if not fu or (fu_before_or_on_reply and not fu_is_round2_explicit):
                     fu_covers_followup = False
                 elif fu_pages:
                     fu_covers_followup = set(confirm_pages) <= set(fu_pages) and (fu_is_round2_explicit or fu_after_reply)
@@ -1336,6 +1336,12 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                         found["client"].append((2, f"二轮追问已交优化师（{at_md}），{leftover} 个追问等客户回复", ""))
                         client_handoff = True
                         client_handoff_kind = "followup"
+                    elif len(confirm_pages) > 1:
+                        new_pages = [p for p in confirm_pages if not fu_pages or p not in set(fu_pages)]
+                        latest_p = new_pages[0] if new_pages else confirm_pages[0]
+                        found["optimizer"].append((2, f"二轮追问页已出（{latest_p}，{leftover} 个问题），待发给优化师", ""))
+                        opt_subs.append("confirm")
+                        opt_handoff_cus = leftover
                     else:
                         reply_md = last_reply[5:] if last_reply else ""
                         prefix = f"已回传（{reply_md}），还剩 {leftover} 个问题未结清" if reply_md else f"客户回传后还剩 {leftover} 个问题未结清"

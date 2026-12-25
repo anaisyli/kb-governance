@@ -296,7 +296,9 @@ function unsentConfirmPages(r) {
 }
 function isConfirmReady(x) {
   const r = findRow(x);
-  if (!r || r.confirm !== '已出页') return false;
+  if (!r) return false;
+  if (r.confirm === '回传已处理') return (r.confirm_pages || []).length > 1 && String(x.why || '').includes('二轮追问页已出');
+  if (r.confirm !== '已出页') return false;
   const pages = unsentConfirmPages(r);
   if (!pages.length) return false;
   const rev = r.confirm_page_reviews || {};
@@ -361,7 +363,7 @@ function fuCoversRow(fu, row) {
     const fuAt = String(fu.at || '').slice(0, 10);
     const lastReply = String(row.confirm_last_reply || '').slice(0, 10);
     const afterReply = Boolean(lastReply && fuAt && fuAt > lastReply);
-    if (lastReply && fuAt && fuAt <= lastReply) return false;
+    if (lastReply && fuAt && fuAt <= lastReply && !isRound2) return false;
     if (Array.isArray(fu.pages) && fu.pages.length) {
       return cur.every(p => fu.pages.includes(p)) && (isRound2 || afterReply);
     }
