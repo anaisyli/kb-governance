@@ -516,6 +516,56 @@ class HubTests(unittest.TestCase):
             self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=True),
                              {"added": 0, "changed": 0, "missing": 0, "depth": "deep"})
 
+    def test_raw_changes_skips_embedded_packages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, rec = Path(tmp) / "raw", Path(tmp) / "rec"
+            (raw / "01_品牌").mkdir(parents=True)
+            (raw / "01_品牌" / "intro.docx").write_bytes(b"123")
+            emb_dir = raw / "02_初筛包"
+            emb_dir.mkdir()
+            (emb_dir / "A.pdf").write_bytes(b"abc")
+            emb_zip = raw / "02_初筛包_旧.zip"
+            emb_zip.write_bytes(b"zip")
+            rec.mkdir()
+            (rec / "初筛设置.json").write_text(
+                json.dumps({"roots": {"R1": str(raw)}, "embedded_packages": [str(emb_dir), str(emb_zip)]}),
+                encoding="utf-8",
+            )
+            (rec / "初筛清单.csv").write_text(
+                "根目录,相对位置,字节数,所属压缩包,原因代码\n"
+                "R1,01_品牌/intro.docx,3,,default\n",
+                encoding="utf-8-sig",
+            )
+            self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=False),
+                             {"added": 0, "changed": 0, "missing": 0, "depth": "top"})
+            self.assertEqual(kb_hub.raw_changes(rec, {"R1": str(raw)}, deep=True),
+                             {"added": 0, "changed": 0, "missing": 0, "depth": "deep"})
+
+    def test_legacy_raw_changes_ignores_thumbs_db_mtime_bump(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "raw"
+            sub = raw / "厂区物料"
+            sub.mkdir(parents=True)
+            img = sub / "factory.jpg"
+            img.write_bytes(b"img")
+            old_ts = time.mktime(time.strptime("2026-12-20 10:00", "%Y-%m-%d %H:%M"))
+            new_ts = time.mktime(time.strptime("2026-12-25 18:00", "%Y-%m-%d %H:%M"))
+            os.utime(img, (old_ts, old_ts))
+            thumbs = sub / "Thumbs.db"
+            thumbs.write_bytes(b"cache")
+            os.utime(thumbs, (new_ts, new_ts))
+            os.utime(sub, (new_ts, new_ts))
+            # Only Thumbs.db is newer than publish -> no false positive
+            self.assertEqual(kb_hub.legacy_raw_changes(raw, "2026-12-22 17:57"),
+                             {"added": 0, "changed": 0, "missing": 0, "depth": "top"})
+            # A real new file inside sub -> properly flagged
+            new_img = sub / "new.jpg"
+            new_img.write_bytes(b"new")
+            os.utime(new_img, (new_ts, new_ts))
+            os.utime(sub, (new_ts, new_ts))
+            self.assertEqual(kb_hub.legacy_raw_changes(raw, "2026-12-22 17:57"),
+                             {"added": 1, "changed": 0, "missing": 0, "depth": "top"})
+
     def test_unexported_draft_cus_is_surfaced_even_when_old_pages_handed_off(self) -> None:
         row = {
             **kb_hub.blank_row("箭环", "联网test", ""),

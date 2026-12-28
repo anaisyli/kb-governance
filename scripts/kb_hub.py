@@ -266,7 +266,17 @@ def record_roots(record: Path) -> dict[str, str]:
     return {k: str(v) for k, v in roots.items() if v}
 
 
-def walk_files(root: Path) -> dict[str, int]:
+def _norm_fs_path(path: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(str(path))).rstrip("\\/")
+
+
+def record_embedded_packages(record: Path) -> set[str]:
+    """初筛设置.json embedded_packages: old 初筛包 dirs/zips kept inside raw folders and intentionally excluded from 初筛清单.csv."""
+    pkgs = (load_json(record / "初筛设置.json", {}) or {}).get("embedded_packages") or []
+    return {_norm_fs_path(p) for p in pkgs if p}
+
+
+def walk_files(root: Path, skip_paths: set[str] | None = None) -> dict[str, int]:
     """Relative path -> size. os.scandir gets sizes from the directory listing (no extra SMB call per file)."""
     found: dict[str, int] = {}
     stack = [(root, "")]
@@ -276,6 +286,8 @@ def walk_files(root: Path) -> dict[str, int]:
             with os.scandir(folder) as it:
                 for entry in it:
                     if RAW_IGNORE.match(entry.name):
+                        continue
+                    if skip_paths and _norm_fs_path(entry.path) in skip_paths:
                         continue
                     rel = f"{prefix}{entry.name}"
                     if entry.is_dir(follow_symlinks=False):
@@ -295,6 +307,31 @@ def _has_real_files(folder: Path) -> bool:
         return False
 
 
+def _has_newer_real_file(folder: Path, after_ts: float) -> bool:
+    """True only when a non-ignored file inside folder was actually added/modified after after_ts.
+
+    Avoids false positives when Windows Explorer updates Thumbs.db and bumps the parent folder's mtime.
+    """
+    stack = [folder]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if RAW_IGNORE.match(entry.name):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime > after_ts:
+                            return True
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return False
+
+
 def raw_changes(
     record: Path,
     roots: dict[str, str],
@@ -309,6 +346,7 @@ def raw_changes(
     listing = record / "初筛清单.csv"
     if not roots or not listing.is_file():
         return None
+    skip_paths = set(covered_roots or set()) | record_embedded_packages(record)
     if not deep:
         import csv
         top: dict[str, dict[str, int]] = {rid: {} for rid in roots}  # first segment -> size (-1 for a folder)
@@ -335,11 +373,11 @@ def raw_changes(
             for entry in entries:
                 if RAW_IGNORE.match(entry.name):
                     continue
+                if skip_paths and _norm_fs_path(entry.path) in skip_paths:
+                    continue
                 seen.add(entry.name)
                 was = top[rid].get(entry.name)
                 if was is None:
-                    if entry.is_dir() and covered_roots and os.path.normcase(os.path.normpath(entry.path)).rstrip("\\/") in covered_roots:
-                        continue
                     if entry.is_file() or _has_real_files(Path(entry.path)):
                         added += 1
                 elif was >= 0 and entry.is_file() and entry.stat().st_size != was:
@@ -362,7 +400,7 @@ def raw_changes(
                     known[rid][rel] = -1
     added = changed = missing = 0
     for rid, path in roots.items():
-        now = walk_files(Path(path))
+        now = walk_files(Path(path), skip_paths=skip_paths)
         was = known[rid]
         added += sum(1 for rel in now if rel not in was)
         missing += sum(1 for rel in was if rel not in now)
@@ -836,7 +874,7 @@ def legacy_raw_changes(raw_folder: Path, published: str) -> dict[str, Any] | Non
                     mtime = entry.stat(follow_symlinks=False).st_mtime
                 except OSError:
                     continue
-                if mtime > pub_ts and (entry.is_file(follow_symlinks=False) or _has_real_files(Path(entry.path))):
+                if mtime > pub_ts and (entry.is_file(follow_symlinks=False) or _has_newer_real_file(Path(entry.path), pub_ts)):
                     added += 1
     except OSError:
         return None
