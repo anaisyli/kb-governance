@@ -384,6 +384,17 @@ class HubTests(unittest.TestCase):
         cmd_chk = kb_hub.triage([broken_no_rec], r"C:\skills\compile-enterprise-knowledge\scripts")["auto"][0]["cmds"][0]
         self.assertIn("--check", cmd_chk)
         self.assertNotIn("--dry-run", cmd_chk)
+        wiki_only = {**row, "broken": 15, "broken_links": 0, "wiki_broken": 15, "records": [r"\\s\SEO-Runs\甲\02_初筛记录"]}
+        wiki_auto = kb_hub.triage([wiki_only], r"C:\skills\compile-enterprise-knowledge\scripts")["auto"][0]
+        self.assertIn("--check", wiki_auto["cmds"][0])
+        self.assertNotIn("--package", wiki_auto["cmds"][0])
+        self.assertNotIn("--dry-run", wiki_auto["cmds"][0])
+        self.assertIn("原件 0", wiki_auto["why"])
+        mixed_broken = {**row, "broken": 7, "broken_links": 2, "wiki_broken": 5, "records": [r"\\s\SEO-Runs\甲\02_初筛记录"]}
+        mixed_auto = kb_hub.triage([mixed_broken], r"C:\skills\compile-enterprise-knowledge\scripts")["auto"][0]
+        self.assertIn("--package", mixed_auto["cmds"][0])
+        self.assertIn("--dry-run", mixed_auto["cmds"][0])
+        self.assertIn("原件 2 / Wiki 5", mixed_auto["why"])
 
     def test_group_out_priority_cli_over_config_over_out(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

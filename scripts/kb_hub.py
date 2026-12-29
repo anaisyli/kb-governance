@@ -826,6 +826,8 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "mat": ledgers.get("MAT", {}).get("pending", 0),
         "anm": ledgers.get("ANM", {}).get("pending", 0),
         "broken": int(links.get("broken", 0)) + int(links.get("wiki_broken", 0)) if links_known else None,
+        "broken_links": int(links.get("broken", 0)) if links_known else None,
+        "wiki_broken": int(links.get("wiki_broken", 0)) if links_known else None,
         "unread": unread or 0,
         "articles": articles.get("total", 0),
         "articles_in_progress": articles.get("in_progress", 0),
@@ -1000,7 +1002,7 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
         "confirm": "—", "confirm_pages": [], "confirm_done_pages": [], "confirm_replies": [],
         "confirm_applied_count": 0, "confirm_last_reply": "", "confirm_applied_files": [],
         "cus": 0, "mat": 0, "anm": 0,
-        "broken": 0, "unread": 0, "articles": 0, "articles_in_progress": 0, "articles_excluded": 0, "website": "", "website_oldest": "", "website_pages": 0,
+        "broken": 0, "broken_links": 0, "wiki_broken": 0, "unread": 0, "articles": 0, "articles_in_progress": 0, "articles_excluded": 0, "website": "", "website_oldest": "", "website_pages": 0,
         "published": "", "batch": "", "has_release_receipt": False, "vault": "", "raw": raw,
         "raw_uploaded": "", "raw_age_days": None,
         "raw_roots": [], "records": [], "raw_change": None, "build_note": "", "email_pkg": email_pkg,
@@ -1345,9 +1347,23 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             if r["broken"] is None:
                 found["auto"].append((2, "断链还没体检", f'{relink} --vault "{vault}" --check'))
             elif r["broken"]:
-                pkg_args = " ".join(f'--package "{p}"' for p in (r.get("records") or []) if p)
-                cmd = f'{relink} --vault "{vault}" {pkg_args} --dry-run' if pkg_args else f'{relink} --vault "{vault}" --check'
-                found["auto"].append((1, f"断链 {r['broken']}，先预演再修", cmd))
+                file_broken = r.get("broken_links")
+                wiki_broken = r.get("wiki_broken")
+                only_wiki_broken = (
+                    file_broken is not None and file_broken == 0
+                    and (wiki_broken or 0) > 0
+                )
+                if only_wiki_broken:
+                    cmd = f'{relink} --vault "{vault}" --check'
+                    found["auto"].append((1, f"Wiki 断链 {wiki_broken}（原件 0，不能靠 kb_relink 重链原件，先 --check 排查）", cmd))
+                else:
+                    pkg_args = " ".join(f'--package "{p}"' for p in (r.get("records") or []) if p)
+                    cmd = f'{relink} --vault "{vault}" {pkg_args} --dry-run' if pkg_args else f'{relink} --vault "{vault}" --check'
+                    if file_broken and wiki_broken:
+                        why = f"断链 {r['broken']}（原件 {file_broken} / Wiki {wiki_broken}），先预演重链原件再查 Wiki"
+                    else:
+                        why = f"断链 {r['broken']}，先预演再修"
+                    found["auto"].append((1, why, cmd))
             for issue in r["issues"]:
                 if issue.startswith("官网超"):
                     found["auto"].append((3, issue, ""))

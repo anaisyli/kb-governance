@@ -408,7 +408,7 @@ function pilePrompt(k, list) {
   const scope = isAll ? '全部组' : `「${DATA.scope}」`;
   const names = list.slice(0, 12).map(x => (x.id ? x.id + ' ' : '') + x.short).join('、') + (list.length > 12 ? ` 等 ${list.length} 项` : '');
   const tasks = {
-    auto: '把这一堆里所有项目的断链（原件/Wiki 断链分别说明）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
+    auto: '先核对 rows 里各项目的 update_state（若为 running 正在建库/更新则标记暂缓、勿并发写入）；再把其余项目的断链（原件/Wiki 断链分别说明：仅 Wiki 断链、原件 0 时不要用 kb_relink --package 重链原件，改用 --check 排查）、缺索引或官网超期一次性检查并预演汇总给我；不要直接改文件，等我确认后再批量修完并刷新摘要和看板。',
     optimizer: '按问题类型分组汇总并准备下一步（已标记通知的先跳过或仅提醒）：① 未建库项目用 batch-kb 一起跑阶段 1 预检出勾选页；② 完整版未出/未发确认页的用 customer-confirmation-webpage 准备出页；③ 原始资料有变动的准备增量更新；④ 停滞/需人处理的先读报告说明卡点。先列清单等我确认再动手。',
     specialist: '按急/中/缓处理这一堆：① 有新客户回传的先用 apply_answers.py --dry-run 预演汇报；② 客户回传后还有未结清问题的，查看 01_待客户补充事项.md 核对原答复与未答项，如需追问必须调用 customer-confirmation-webpage Skill 仅针对未关闭 CUS 导出新批次追问页（保留 CUS 编号与 JSON 回传按钮，不要手搓独立 HTML）；③ 极速版补全完整版按已写文章优先排顺序。先汇总方案等我确认后逐个执行。',
     client: '读取这些项目库里的 05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md，找出待客户答复的条目，按项目分别整理成简短礼貌的跟催消息给我。',
@@ -450,7 +450,7 @@ function subPrompt(k, sk, list) {
     internal_todo: '只处理「内部待办（MAT / ANM / 待审）」这几项：逐个项目先自动消化能处理的 MAT/ANM 与待审资料，剩余仍需人工拍板的调用 governance_state.py review --webpage-json 与 customer-confirmation-webpage --mode internal 生成或更新内部决策页，最后逐项汇报各项目剩余数量与内部决策页路径。',
     uncited: '只处理「补齐未引用有效原文」这几项：逐个打开各项目知识库的 05_数据与审核/20_知识库覆盖与缺口/，核对未引用有效原文清单——有价值的通过 --from curate 补写进对应整理页或挂 {{见原文}} 指针，确认重复或无需写入的在 ledger.jsonl 写明理由，校验通过后重新发布（不重跑 OCR 与提取）。先汇总补引清单等我确认后再落盘发布。',
     raw_update: '只处理「原始资料更新」这几项：用 screen_sources.py scan 递归扫描各项目原始资料目录（含子目录）并按哈希自动去重，对照原初筛清单列出新增/改动文件与增量更新方案，等我确认后再增量更新知识库并发布。',
-    upgrade: '只处理「补全完整版」这几项：按已写文章优先排顺序，检查各自缺的看图核对页与内部决策页/客户确认页，先列升级计划等我确认再逐个执行。',
+    upgrade: '只处理「补全完整版」这几项：先核对 rows 里的 update_state（正在建库/更新的标记暂缓、避免并发写）；按已写文章优先排顺序，核对各自未看图页数（补全完整版走 resume-full + page-check 看图核对，不是生成核对页）、内部决策页/客户确认页状态与外部调研提示，先列升级计划等我确认再逐个执行。',
     external: '只处理「外部调研」这几项：可以做的用 enrich-external-knowledge 识别运营资料并出题（没有运营资料就按产品线），把各项目的 plan.md 路径汇总给我勾选；待勾选的提醒我；待抽检、过期、要重查的先列清单，不要自己开始调研，等我确认。',
   };
   return `请使用 ${subSkills[sk] || 'compile-enterprise-knowledge'} Skill，读取 ${idx} 的 piles.${k}（子组：${sk}，范围：${scope}，共 ${list.length} 项：${names}）。${map[sk] || ''}`;
