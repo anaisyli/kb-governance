@@ -189,10 +189,12 @@ def confirm_reply_meta(vault: Path) -> dict[str, Any]:
     """Read 70_构建状态/applied-feedback.jsonl to summarize processed client replies."""
     applied = vault / STATE / "applied-feedback.jsonl"
     if not applied.is_file():
-        return {"applied_count": 0, "last_reply_at": "", "applied_files": []}
+        return {"applied_count": 0, "last_reply_at": "", "last_reply_ts": "", "applied_files": [], "applied_revisions": []}
     seen: set[str] = set()
     files: list[str] = []
+    revisions: list[str] = []
     last_at = ""
+    last_ts = ""
     for line in applied.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
@@ -208,10 +210,59 @@ def confirm_reply_meta(vault: Path) -> dict[str, Any]:
         fname = str(rec.get("file") or "").strip()
         if fname:
             files.append(fname)
-        at = str(rec.get("applied_at") or "").strip()[:10]
+        rev = str(rec.get("revision") or "").strip()
+        if rev and rev not in revisions:
+            revisions.append(rev)
+        ts = str(rec.get("applied_at") or "").strip()
+        if ts and ts > last_ts:
+            last_ts = ts
+        at = ts[:10]
         if at and at > last_at:
             last_at = at
-    return {"applied_count": len(files) or len(seen), "last_reply_at": last_at, "applied_files": files}
+    return {
+        "applied_count": len(files) or len(seen),
+        "last_reply_at": last_at,
+        "last_reply_ts": last_ts,
+        "applied_files": files,
+        "applied_revisions": revisions,
+    }
+
+
+def confirm_answered_pages(vault: Path, pages: list[str], reply_meta: dict[str, Any]) -> list[str]:
+    """Identify HTML confirmation pages in 交付客户/ that were already answered and applied."""
+    if not pages or not reply_meta.get("applied_count"):
+        return []
+    folder = vault / FEEDBACK
+    applied_files = [str(f) for f in (reply_meta.get("applied_files") or []) if f]
+    applied_revs = {str(r) for r in (reply_meta.get("applied_revisions") or []) if r}
+    last_dt = _parse_iso_dt(reply_meta.get("last_reply_ts") or reply_meta.get("last_reply_at") or "")
+    last_ts = last_dt.timestamp() if last_dt else None
+
+    mtimes: dict[str, float] = {}
+    revs: dict[str, str] = {}
+    for name in pages:
+        p = folder / name
+        if not p.is_file():
+            continue
+        try:
+            mtimes[name] = p.stat().st_mtime
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            m_rev = re.search(r'"revision"\s*:\s*"([^"]+)"', txt)
+            if m_rev:
+                revs[name] = m_rev.group(1).strip()
+        except OSError:
+            continue
+
+    has_newer_after_reply = bool(last_ts is not None and any(mt > last_ts for mt in mtimes.values()))
+    done: list[str] = []
+    for name in pages:
+        rev = revs.get(name, "")
+        if rev and (rev in applied_revs or any(rev in af for af in applied_files)):
+            done.append(name)
+            continue
+        if has_newer_after_reply and last_ts is not None and name in mtimes and mtimes[name] < last_ts:
+            done.append(name)
+    return done
 
 
 def confirm_track(vault: Path, records: list[str] | None = None) -> tuple[str, list[str], list[str]]:
@@ -750,6 +801,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "issues": ["仅初始化项目骨架，尚未正式建库发布"] if is_skeleton else [i for i in issues if i != "无异常"],
         "confirm": "—" if is_skeleton else track,
         "confirm_pages": [] if is_skeleton else pages,
+        "confirm_done_pages": [] if is_skeleton else confirm_answered_pages(vault, pages, reply_meta),
         "internal_pages": [] if is_skeleton else internal_pages,
         "internal_page_state": "" if is_skeleton else internal_meta["state"],
         "internal_page_path": "" if is_skeleton else internal_meta["path"],
@@ -945,7 +997,7 @@ def blank_row(name: str, group: str, raw: str, email_pkg: bool = False) -> dict[
     return {
         "id": "", "company": name, "short": clean_short_name(name), "group": group,
         "owner": "未填写", "status": "未建库", "mode": "", "light": "grey", "issues": [],
-        "confirm": "—", "confirm_pages": [], "confirm_replies": [],
+        "confirm": "—", "confirm_pages": [], "confirm_done_pages": [], "confirm_replies": [],
         "confirm_applied_count": 0, "confirm_last_reply": "", "confirm_applied_files": [],
         "cus": 0, "mat": 0, "anm": 0,
         "broken": 0, "unread": 0, "articles": 0, "articles_in_progress": 0, "articles_excluded": 0, "website": "", "website_oldest": "", "website_pages": 0,
@@ -1338,14 +1390,16 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             replied = r["confirm"] == DONE_REPLY  # the client already answered once; merge all leftovers
             last_reply = str(r.get("confirm_last_reply") or "")
             confirm_pages = r.get("confirm_pages") or []
+            done_pages = set(r.get("confirm_done_pages") or [])
+            active_pages = [p for p in confirm_pages if p not in done_pages] or confirm_pages
             fu = fu_map.get(r["id"] or r["short"])
             fu_pages = fu.get("pages") if fu else None
             if fu_pages:
-                fu_covers_unsent = set(confirm_pages) <= set(fu_pages)
+                fu_covers_unsent = set(active_pages) <= set(fu_pages)
             else:
                 # Legacy followup without `pages`: do not swallow a newly added second batch when
                 # an earlier batch is already awaiting_reply and a new unsent batch exists.
-                fu_covers_unsent = bool(fu) and not (cus_awaiting > 0 and cus_unsent > 0 and len(confirm_pages) > 1)
+                fu_covers_unsent = bool(fu) and not (cus_awaiting > 0 and cus_unsent > 0 and len(active_pages) > 1)
             # When the client has already replied and been processed (回传已处理), a round-1 followup
             # logged before/on the reply date with only the original single page must NOT be treated
             # as a sent round-2 follow-up page.
@@ -1358,7 +1412,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                 if not fu or (fu_before_or_on_reply and not fu_is_round2_explicit):
                     fu_covers_followup = False
                 elif fu_pages:
-                    fu_covers_followup = set(confirm_pages) <= set(fu_pages) and (fu_is_round2_explicit or fu_after_reply)
+                    fu_covers_followup = set(active_pages) <= set(fu_pages) and (fu_is_round2_explicit or fu_after_reply)
                 elif last_reply or len(confirm_pages) >= 1:
                     fu_covers_followup = fu_is_round2_explicit or fu_after_reply
                 else:
@@ -1375,8 +1429,8 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                         client_handoff = True
                         client_handoff_kind = "followup"
                     elif len(confirm_pages) > 1:
-                        new_pages = [p for p in confirm_pages if not fu_pages or p not in set(fu_pages)]
-                        latest_p = new_pages[0] if new_pages else confirm_pages[0]
+                        new_pages = [p for p in active_pages if not fu_pages or p not in set(fu_pages)]
+                        latest_p = new_pages[0] if new_pages else active_pages[0]
                         found["optimizer"].append((2, f"二轮追问页已出（{latest_p}，{leftover} 个问题），待发给优化师", ""))
                         opt_subs.append("confirm")
                         opt_handoff_cus = leftover
@@ -1423,7 +1477,7 @@ def triage(rows: list[dict[str, Any]], scripts: str,
             if cus_unsent:
                 # 极速版 skips the confirmation webpage on purpose and is fine for writing: only a reminder
                 if r["confirm"] != "未出页":  # a page exists; once handed off to the optimizer, track under client wait
-                    new_pages = [p for p in confirm_pages if not fu_pages or p not in set(fu_pages)]
+                    new_pages = [p for p in active_pages if not fu_pages or p not in set(fu_pages)]
                     page_reviews = r.get("confirm_page_reviews") or {}
                     if new_pages and page_reviews:
                         unsent_review = (

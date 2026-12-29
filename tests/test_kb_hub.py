@@ -579,6 +579,25 @@ class HubTests(unittest.TestCase):
         self.assertTrue(any("共 25 个问题等客户回复" in c["why"] for c in piles["client"]), piles["client"])
         self.assertTrue(any("另有 1 个新增待问（待汇总）尚未进任何确认页" in c["why"] for c in piles["specialist"]), piles["specialist"])
 
+    def test_confirm_answered_pages_excludes_applied_round1_page(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-014_长荣佳知识库"
+            fb = vault / kb_hub.FEEDBACK
+            st = vault / kb_hub.STATE
+            fb.mkdir(parents=True)
+            st.mkdir(parents=True)
+            p1 = fb / "长荣佳-客户确认页.html"
+            p2 = fb / "长荣佳-客户确认页-追问.html"
+            p1.write_text('{"revision":"B-20261217-2"}', encoding="utf-8")
+            p2.write_text('{"revision":"B-20261228-3"}', encoding="utf-8")
+            (st / "applied-feedback.jsonl").write_text(
+                json.dumps({"file": "P-014-B-20261217-2-客户确认反馈-20261217-1720.json", "applied_at": "2026-12-17T17:44:44", "sha256": "abc"}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            rm = kb_hub.confirm_reply_meta(vault)
+            done = kb_hub.confirm_answered_pages(vault, ["长荣佳-客户确认页-追问.html", "长荣佳-客户确认页.html"], rm)
+            self.assertEqual(done, ["长荣佳-客户确认页.html"])
+
 
 class ExternalResearchBoardTests(unittest.TestCase):
     def test_external_tasks_turn_stages_into_specialist_work(self) -> None:
