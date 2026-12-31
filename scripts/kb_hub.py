@@ -576,35 +576,49 @@ def _internal_page_meta(internal_dir: Path, internal_pages: list[str], vault_bui
     }
 
 
+PENDING_REVIEW_KEYS = ("d", "t3", "awaiting_cus", "restricted", "reference", "total")
+T3_AUDIT_MIN_FILES = 20  # compile-enterprise-knowledge review_cells.MIN_AUDITED_FILES
+
+
 def _pending_review_info(vault: Path, summary: dict[str, Any]) -> dict[str, int]:
-    if isinstance(summary.get("pending_review"), dict) and "total" in summary["pending_review"]:
-        pr = summary["pending_review"]
-        return {
-            "d": int(pr.get("d") or 0),
-            "t3": int(pr.get("t3") or 0),
-            "reference": int(pr.get("reference") or 0),
-            "total": int(pr.get("total") or 0),
-        }
-    statuses = load_json(vault / STATE / "statuses.json", {}) or {}
-    docs_path = vault / STATE / "docs.jsonl"
-    d_cnt = t3_cnt = ref_cnt = 0
+    """Same buckets as compile-enterprise-knowledge kb_summary._pending_review_counts; total = d + t3 only.
+
+    Summaries written before awaiting_cus/restricted existed are re-counted from the vault instead of trusted.
+    """
+    pr = summary.get("pending_review")
+    if isinstance(pr, dict) and "total" in pr and "awaiting_cus" in pr:
+        return {k: int(pr.get(k) or 0) for k in PENDING_REVIEW_KEYS}
+    state = vault / STATE
+    statuses = load_json(state / "statuses.json", {}) or {}
+    docs_path = state / "docs.jsonl"
+    counts = {k: 0 for k in PENDING_REVIEW_KEYS}
     if isinstance(statuses, dict) and statuses and docs_path.is_file():
         try:
+            routes = load_json(state / "routes.json", {}) or {}
+            audit = load_json(state / "cell-review" / "t3-audit.json", {}) or {}
+            # Approximates compile's t3_gate (which also needs every cell judged) without importing compile.
+            t3_open = not (audit.get("passed") is True and int(audit.get("files_read") or 0) >= T3_AUDIT_MIN_FILES)
             for line in docs_path.read_text(encoding="utf-8", errors="replace").splitlines():
                 if not line.strip():
                     continue
                 doc = json.loads(line)
                 st = statuses.get(doc.get("doc_id") or "") or ""
                 if st == "参考稿" or doc.get("role") == "reference":
-                    ref_cnt += 1
-                elif st == "待审":
-                    if doc.get("tier") == "T3" and not doc.get("d_unapproved"):
-                        t3_cnt += 1
-                    else:
-                        d_cnt += 1
+                    counts["reference"] += 1
+                elif st != "待审":
+                    continue
+                elif doc.get("d_unapproved"):
+                    waiting = doc.get("d_by") == "pending_client" or \
+                        (routes.get(doc.get("item_id") or "") or {}).get("reason") == "awaiting_client"
+                    counts["awaiting_cus" if waiting else "d"] += 1
+                elif doc.get("tier") == "T3":
+                    counts["t3" if t3_open else "restricted"] += 1
+                else:
+                    counts["restricted"] += 1
         except (OSError, ValueError):
             pass
-    return {"d": d_cnt, "t3": t3_cnt, "reference": ref_cnt, "total": d_cnt + t3_cnt + ref_cnt}
+    counts["total"] = counts["d"] + counts["t3"]
+    return counts
 
 
 def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep_links: bool = False,
@@ -715,7 +729,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
     raw_roots: list[str] = []
     for _, roots in rec_roots:
         raw_roots += [r for r in roots.values() if r not in raw_roots]
-    covered_roots = {os.path.normcase(os.path.normpath(r)).rstrip("\\/") for r in raw_roots}
+    covered_roots = {norm_path(r) for r in raw_roots}
     change: dict[str, Any] = {"added": 0, "changed": 0, "missing": 0, "depth": raw_check}
     change_known = False
     for rec_path, roots in rec_roots:
@@ -808,7 +822,7 @@ def scan_vault(vault: Path, group: str, kb_status, check_links, month: str, deep
         "internal_page_generated": "" if is_skeleton else internal_meta["generated_at"],
         "internal_page_build_id": "" if is_skeleton else internal_meta["build_id"],
         "build_id": "" if is_skeleton else vault_build_id,
-        "pending_review": {"d": 0, "t3": 0, "reference": 0, "total": 0} if is_skeleton else pending_rev,
+        "pending_review": {k: 0 for k in PENDING_REVIEW_KEYS} if is_skeleton else pending_rev,
         "confirm_review": review_status(vault, pages) if (not is_skeleton and track == "已出页") else "",
         "confirm_page_reviews": page_review_states(vault, pages) if (not is_skeleton and track == "已出页") else {},
         "confirm_replies": [] if is_skeleton else replies,
@@ -936,8 +950,7 @@ def legacy_raw_changes(raw_folder: Path, published: str) -> dict[str, Any] | Non
 
 
 def match_raw(rows: list[dict[str, Any]], raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    def norm(p: str | Path) -> str:
-        return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/")
+    norm = norm_path
 
     def linked(row: dict[str, Any], raw_path: Path) -> bool:
         """The screening record names this raw folder (or a folder inside it) as one of its roots."""
@@ -1156,8 +1169,64 @@ def expand_config(cfg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+DRIVE_PATH = re.compile(r"^[A-Za-z]:")
+
+
+def unc(p: Any) -> str:
+    """A mapped drive path (K:\\...) as the UNC path it points to (\\\\server\\share\\...).
+
+    Records on the share are written with UNC paths; a drive letter differs per computer and may change.
+    Uses compile's canonical_path (drive_mappings / EKB_DRIVE_MAPPINGS, the live mapping, the remembered
+    mapping of a disconnected drive) when compile's scripts are importable, else os.path.realpath.
+    Anything else is returned unchanged: local disks (junctions are not followed), UNC paths, and drive
+    letters that are not mapped at all."""
+    text = str(p or "")
+    if not DRIVE_PATH.match(text):
+        return text
+    try:
+        from kb_common import canonical_path  # compile-enterprise-knowledge/scripts
+        real = str(canonical_path(text))
+    except Exception:  # noqa: BLE001 - compile not on sys.path, or any lookup failure: fall back
+        try:
+            real = os.path.realpath(text)
+        except (OSError, ValueError):
+            return text
+    return real if real.startswith("\\\\") else text
+
+
 def norm_path(p: Any) -> str:
-    return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/") if p else ""
+    return os.path.normcase(os.path.normpath(unc(p))).rstrip("\\/") if p else ""
+
+
+def unc_config(cfg: dict[str, Any], notices: list[str]) -> dict[str, Any]:
+    """Turn mapped drive letters in the folder settings into UNC paths, and say so on the board."""
+    out = {**cfg}
+    changed: list[str] = []
+    unmapped: list[str] = []
+
+    def fix(value: Any) -> Any:
+        if not isinstance(value, str) or not DRIVE_PATH.match(value):
+            return value
+        real = unc(value)
+        (changed if real != value else unmapped).append(value)
+        return real
+
+    for key in ("share_root", "claim_root"):
+        if key in out:
+            out[key] = fix(out[key])
+    for key in ("progress_roots", "progress_parents", "record_roots", "batch_report_roots"):
+        if isinstance(out.get(key), list):
+            out[key] = [fix(v) for v in out[key]]
+    for key, field in (("groups", "vault_root"), ("raw_roots", "path")):
+        if isinstance(out.get(key), list):
+            out[key] = [{**g, field: fix(g[field])} if isinstance(g, dict) and field in g else g for g in out[key]]
+    if changed:
+        notices.append("配置里用了映射盘符（" + "、".join(dict.fromkeys(changed)) + "），已按网络路径（UNC）扫描；"
+                       "请把 hub-config 改成 \\\\服务器\\共享目录 写法，盘符在不同电脑上可能不同")
+    if unmapped:
+        notices.append("配置里的盘符路径（" + "、".join(dict.fromkeys(unmapped)) + "）在本机没有映射到网络路径或连不上，"
+                       "只能按盘符扫描，可能与知识库记录对不上；请改成 UNC 写法")
+    return out
 
 
 def load_project_cards(cfg: dict[str, Any], errors: list[str]) -> list[dict[str, Any]]:
@@ -1215,8 +1284,7 @@ def apply_progress_cards(rows: list[dict[str, Any]], cfg: dict[str, Any], errors
             if pid not in newest or str(newest[pid].get("updated_at")) < str(card.get("updated_at")):
                 newest[pid] = card
 
-    def norm(p: str) -> str:
-        return os.path.normcase(os.path.normpath(p)).rstrip("\\/") if p else ""
+    norm = norm_path
 
     for pid, card in newest.items():
         if card.get("skipped"):
@@ -1538,7 +1606,9 @@ def triage(rows: list[dict[str, Any]], scripts: str,
                     "id": r["id"], "short": r["short"], "group": r["group"], "owner": r["owner"],
                     "tier": 1 if ip_state == "stale" else 2,
                     "sub": "internal_todo",
-                    "why": f"MAT {mat_n} · ANM {anm_n} · 待审 {pr_total}（{state_cn}）",
+                    "why": f"MAT {mat_n} · ANM {anm_n} · 待审 {pr_total}（{state_cn}）" + "".join(
+                        f" · {label} {int(pr.get(key) or 0)}" for key, label in
+                        (("awaiting_cus", "等客户"), ("restricted", "受限"), ("reference", "参考稿")) if int(pr.get(key) or 0)),
                     "cmds": [],
                     "mat": mat_n, "anm": anm_n, "pending_review": pr_total,
                     "internal_page_state": ip_state,
@@ -1625,6 +1695,12 @@ def write_atomic(path: Path, text: str) -> None:
 
 def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Path | None = None,
          raw_check: str = "top") -> dict[str, Any]:
+    import_kb_status(Path(cfg["compile_scripts"]))  # puts compile's scripts on sys.path for unc()
+    notices: list[str] = []
+    cfg = unc_config(cfg, notices)
+    out = Path(unc(out))
+    if group_out is not None:
+        group_out = Path(unc(group_out))
     if group_out is None:
         cfg_group_out = str(cfg.get("group_out") or "").strip()
         if cfg_group_out:
@@ -1690,7 +1766,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
         errors.append(f"发号机无法读取（{cfg.get('claim_root')}）：{exc}")
         claims = {}
     followups = load_followups(out)
-    base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "dupes": dupes,
+    base = {"generated": generated, "source": cfg.get("label", ""), "errors": errors, "notices": notices, "dupes": dupes,
             "claims": claims, "index_path": str(out / "hub-index.json"), "followups": followups}
     scripts = cfg["compile_scripts"]
     escalate_days = int(cfg.get("unbuilt_escalate_days") or UNBUILT_ESCALATE_DAYS)
@@ -1710,7 +1786,7 @@ def scan(cfg: dict[str, Any], out: Path, deep_links: bool = False, group_out: Pa
     write_atomic(out / "总看板.html", render(template, {**base, "scope": "全部", "rows": rows, "piles": piles}))
     write_atomic(out / "hub-index.json", json.dumps({**base, "rows": rows, "piles": piles}, ensure_ascii=False, indent=2))
     counts = {p: len(v) for p, v in piles.items()}
-    return {"rows": len(rows), "groups": groups, "piles": counts, "errors": errors, "dupes": dupes,
+    return {"rows": len(rows), "groups": groups, "piles": counts, "errors": errors, "notices": notices, "dupes": dupes,
             "batch_reports": len(reports), "progress_cards": cards, "claims": base["claims"],
             "out": str(out), "group_out": str(group_out)}
 

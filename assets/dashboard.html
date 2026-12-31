@@ -211,6 +211,7 @@ const warns = [];
 const ageDays = Math.floor((Date.now() - new Date(DATA.generated.replace(' ', 'T'))) / 86400000);
 if (ageDays >= 1) warns.push(`这份看板是 ${ageDays} 天前刷新的，下面的状态可能已经过时；请专员重新扫描。`);
 if (DATA.dupes && Object.keys(DATA.dupes).length) warns.push('发现重复项目号：' + Object.entries(DATA.dupes).map(([k,v]) => `${k}（${v.join('、')}）`).join('；'));
+if (DATA.notices && DATA.notices.length) warns.push(DATA.notices.join('；'));
 if (DATA.errors && DATA.errors.length) warns.push('有 ' + DATA.errors.length + ' 处读取失败，本次统计不完整：' + DATA.errors.join('；'));
 $('warn').innerHTML = warns.map(w => `<div class="warn">⚠️ ${esc(w)}</div>`).join('');
 

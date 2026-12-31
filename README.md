@@ -88,7 +88,7 @@ python scripts\kb_hub.py scan --config hub-config.local.json --out _preview
 
 ### 4. 配置只写共享盘根目录 + 组名
 
-配置里写 `share_root`（共享盘根目录）和 `groups`（只写组名即可），其余目录按 batch-kb / compile 同一套规则自动找，新开工作区、新组、新批次都不用改配置：
+配置里写 `share_root`（共享盘根目录，**必须写标准 UNC 路径** `\\<共享服务器>\<共享目录>`，不要写本机映射盘符如 `K:\`；若误写了映射盘符，`kb_hub.py` 会自动按 UNC 扫描并在看板提示修正）和 `groups`（只写组名即可），其余目录按 batch-kb / compile 同一套规则自动找，新开工作区、新组、新批次都不用改配置：
 
 | 自动找的目录 | 规则（和谁一致） |
 |---|---|

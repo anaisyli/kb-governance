@@ -497,7 +497,7 @@ class HubTests(unittest.TestCase):
                 }
             }, ensure_ascii=False), encoding="utf-8")
             wh = kb_status.gather_website_fetch_health(vault)
-            self.assertEqual(wh, {"failed_non404": 3, "needs_browser": 3, "hit_limit": True})
+            self.assertEqual(wh, {"failed_non404": 3, "needs_browser": 3, "thin_after_browser": 0, "hit_limit": True})
             msg = kb_status.format_website_health_issue(wh)
             self.assertIn("抓取失败/超时 3 页", msg)
             self.assertIn("需浏览器补读 3 页", msg)
@@ -634,6 +634,87 @@ class ExternalResearchBoardTests(unittest.TestCase):
             self.assertEqual((board["stage"], board["ops_latest"], board["pages"]), ("可以做·话题库", "2026-05-13", 0))
             self.assertEqual(before, sorted(p.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*")))
 
+
+    def test_pending_review_buckets_match_compile_summary(self) -> None:
+        import kb_summary
+        import review_cells
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-099_甲知识库"
+            state = vault / kb_hub.STATE
+            (state / "cell-review").mkdir(parents=True)
+            docs = [
+                {"doc_id": "D1", "item_id": "i1", "tier": "T2", "d_unapproved": True, "d_by": "pending_client"},
+                {"doc_id": "D2", "item_id": "i2", "tier": "T2", "d_unapproved": True, "d_by": "internal"},
+                {"doc_id": "D3", "item_id": "i3", "tier": "T3", "decision": "D"},
+                {"doc_id": "D4", "item_id": "knowledge-points", "tier": "T4"},
+                {"doc_id": "D5", "item_id": "i5", "tier": "T2", "role": "reference"},
+                {"doc_id": "D6", "item_id": "i6", "tier": "T1"},
+            ]
+            (state / "docs.jsonl").write_text("\n".join(json.dumps(d) for d in docs), encoding="utf-8")
+            (state / "statuses.json").write_text(json.dumps(
+                {"D1": "待审", "D2": "待审", "D3": "待审", "D4": "待审", "D5": "参考稿", "D6": "有效"}), encoding="utf-8")
+            (state / "routes.json").write_text(json.dumps({"i1": {"reason": "awaiting_client"}}), encoding="utf-8")
+            (state / "blocks-raw.jsonl").write_text(json.dumps({"doc_id": "D3", "kind": "row", "cells": {"style": "A-1"}}), encoding="utf-8")
+            expected = {"d": 1, "t3": 1, "awaiting_cus": 1, "restricted": 1, "reference": 1, "total": 2}
+            self.assertEqual(kb_summary._pending_review_counts(vault), expected)
+            self.assertEqual(kb_hub._pending_review_info(vault, {}), expected)
+            # An old summary without the new buckets is re-counted, not trusted.
+            old = {"pending_review": {"d": 3, "t3": 0, "reference": 1, "total": 4}}
+            self.assertEqual(kb_hub._pending_review_info(vault, old), expected)
+            # Cells judged + independent read-through: T3 kept out only by the vault's tiers -> restricted.
+            (state / "cell-review" / "decisions.jsonl").write_text(
+                json.dumps({"cell_key": review_cells.cell_key("A-1"), "decision": "keep"}), encoding="utf-8")
+            (state / "cell-review" / "t3-audit.json").write_text(json.dumps({"passed": True, "files_read": 20}), encoding="utf-8")
+            expected = {"d": 1, "t3": 0, "awaiting_cus": 1, "restricted": 2, "reference": 1, "total": 1}
+            self.assertEqual(kb_summary._pending_review_counts(vault), expected)
+            self.assertEqual(kb_hub._pending_review_info(vault, {}), expected)
+            self.assertEqual(kb_hub._pending_review_info(vault, {"pending_review": expected}), expected)
+
+    def test_internal_todo_card_lists_buckets_outside_total(self) -> None:
+        row = {**kb_hub.blank_row("甲", "一组", ""), "id": "P-021", "status": "已发布·极速版", "mat": 1, "anm": 0,
+               "pending_review": {"d": 0, "t3": 3, "awaiting_cus": 60, "restricted": 0, "reference": 0, "total": 3},
+               "internal_page_state": "fresh", "internal_page_path": ""}
+        card = next(c for c in kb_hub.triage([row], r"C:\s")["specialist"] if c.get("sub") == "internal_todo")
+        self.assertIn("待审 3", card["why"])
+        self.assertIn("等客户 60", card["why"])
+        self.assertNotIn("受限", card["why"])
+        self.assertEqual(card["pending_review"], 3)
+
+    def test_mapped_drive_paths_match_unc_records(self) -> None:
+        from unittest import mock
+        # Q: stands for a mapped share drive; the knowledge base records the UNC path.
+        with mock.patch.dict(os.environ, {"EKB_DRIVE_MAPPINGS": json.dumps({"Q:": r"\\srv\share"})}):
+            self.assertEqual(kb_hub.unc(r"Q:\原始资料\甲"), r"\\srv\share\原始资料\甲")
+            self.assertEqual(kb_hub.norm_path("Q:/原始资料/甲"), kb_hub.norm_path(r"\\srv\share\原始资料\甲"))
+            row = {**kb_hub.blank_row("甲知识库", "一组", ""), "id": "P-001", "raw": "",
+                   "raw_roots": [r"\\srv\share\原始资料\甲"]}
+            unmatched = kb_hub.match_raw([row], [{"path": Path(r"Q:\原始资料\甲"), "group": "未分组"}])
+            self.assertEqual(unmatched, [])
+            self.assertEqual(row["raw"], r"Q:\原始资料\甲")
+            notices: list[str] = []
+            cfg = kb_hub.unc_config({"share_root": "Q:\\", "groups": [{"name": "一组", "vault_root": r"Q:\知识库\一组"}],
+                                     "raw_roots": [{"path": r"Q:\原始资料"}], "compile_scripts": "C:/x"}, notices)
+            self.assertTrue(cfg["share_root"].startswith(r"\\srv\share"))
+            self.assertEqual(cfg["groups"][0]["vault_root"], r"\\srv\share\知识库\一组")
+            self.assertEqual(cfg["raw_roots"][0]["path"], r"\\srv\share\原始资料")
+            self.assertEqual(cfg["compile_scripts"], "C:/x")
+            self.assertEqual(len(notices), 1)
+            self.assertIn("映射盘符", notices[0])
+
+    def test_unmapped_or_local_paths_are_left_alone(self) -> None:
+        from unittest import mock
+        with mock.patch("kb_common.canonical_path", side_effect=OSError("offline")), \
+                mock.patch("os.path.realpath", side_effect=OSError("offline")):
+            self.assertEqual(kb_hub.unc(r"Q:\原始资料"), r"Q:\原始资料")
+        with mock.patch("kb_common.canonical_path", side_effect=lambda p: Path(p)):
+            self.assertEqual(kb_hub.unc(r"Y:\原始资料"), r"Y:\原始资料")
+            notices: list[str] = []
+            cfg = kb_hub.unc_config({"share_root": r"Y:\共享"}, notices)
+            self.assertEqual(cfg["share_root"], r"Y:\共享")
+            self.assertIn("没有映射", notices[0])
+        self.assertEqual(kb_hub.unc(r"D:\本地\目录"), r"D:\本地\目录") if os.name != "nt" else None
+        self.assertEqual(kb_hub.unc(r"\\srv\share\x"), r"\\srv\share\x")
+        self.assertEqual(kb_hub.unc(""), "")
 
 if __name__ == "__main__":
     unittest.main()
